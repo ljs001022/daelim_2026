@@ -1,0 +1,17 @@
+// Prisma 7 기준. 접속 주소는 여기가 아니라 prisma.config.ts에 둔다.
+generator client {
+  provider = "prisma-client"
+  output   = "../lib/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// lib/mock.ts의 Line 타입과 같은 모양 (초안)
+model Line {
+  id    Int    @id @default(autoincrement())
+  name  String
+  yield Float // 수율 (%)
+  temp  Float // 온도 (℃)
+}
