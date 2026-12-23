@@ -24,7 +24,7 @@ async function EquipmentContent() {
     return (
       <>
         <PageBar title={TITLE} />
-        <Notice>DB에 공정이 없어요. npx prisma db seed로 예시 데이터를 넣어 주세요.</Notice>
+        <Notice>DB에 공정이 없어요. npx prisma db seed로 기본 데이터를 넣어 주세요.</Notice>
       </>
     );
   }

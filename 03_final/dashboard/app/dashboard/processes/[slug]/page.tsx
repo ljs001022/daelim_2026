@@ -55,7 +55,7 @@ async function ProcessData({ slug, title }: { slug: string; title: string }) {
     return (
       <>
         <PageBar title={title} />
-        <Notice>DB에 이 공정의 데이터가 없어요. npx prisma db seed로 예시 데이터를 넣어 주세요.</Notice>
+        <Notice>DB에 이 공정의 데이터가 없어요. npx prisma db seed로 기본 데이터를 넣어 주세요.</Notice>
       </>
     );
   }

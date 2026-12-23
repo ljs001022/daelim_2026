@@ -206,8 +206,7 @@ export async function addLot(): Promise<string | null> {
     ]);
     if (active >= MAX_ACTIVE_LOTS) return `한 번에 ${MAX_ACTIVE_LOTS}개 로트까지 넣을 수 있어요.`;
 
-    // 예시 로트가 W03까지 있으므로 W04부터 이어 간다
-    const number = last ? Number(last.lotNo.replace("LOT-W", "")) + 1 : 4;
+    const number = last ? Number(last.lotNo.replace("LOT-W", "")) + 1 : 1;
     const lotNo = `LOT-W${String(number).padStart(2, "0")}`;
     const saved = await commit(sim.version, { running: true }, async (tx) => {
       await tx.lot.create({ data: { lotNo, createdAt: sim.now } });
@@ -266,15 +265,14 @@ export async function repairEquipment(id: number): Promise<string | null> {
   });
 }
 
-// 처음부터: 투입한 로트와 고장 이력만 지운다. 설비와 예시 로트는 남는다
+// 처음부터: 로트와 작업, 고장 이력을 모두 지운다. 설비와 기준값은 남는다
 export async function resetSimulation(): Promise<string | null> {
   return act(async (sim) => {
-    const lots = await prisma.lot.findMany({ select: { lotNo: true } });
     const saved = await commit(
       sim.version,
       { now: START_TIME, running: true, lastTickAt: new Date() },
       async (tx) => {
-        await tx.run.deleteMany({ where: { lotNo: { in: lots.map((l) => l.lotNo) } } });
+        await tx.run.deleteMany(); // 측정값도 함께 지워진다
         await tx.lot.deleteMany();
         await tx.fault.deleteMany();
         await tx.equipment.updateMany({ data: { status: "NORMAL", statusSince: null } });

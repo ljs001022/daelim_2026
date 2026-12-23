@@ -1,4 +1,4 @@
-// 전공정 목록. 메뉴와 예시 데이터(prisma/seed.ts)가 함께 쓴다
+// 전공정 목록. 메뉴와 기본 데이터(prisma/seed.ts)가 함께 쓴다
 export const PROCESSES = [
   { order: 1, slug: "wafer", name: "웨이퍼 제조", ready: true },
   { order: 2, slug: "oxidation", name: "산화", ready: false },

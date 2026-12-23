@@ -16,6 +16,11 @@ export default function LotMatrix({ process, className }: LotMatrixProps) {
 
   return (
     <Panel title={`${process.order}. ${process.name} 로트 진행`} note="최근 로트부터" className={className}>
+      {lots.length === 0 && (
+        <p className="px-3 py-2 text-xs text-muted">
+          아직 투입한 재료가 없어요. 위의 “재료 투입”을 눌러 시작하세요.
+        </p>
+      )}
       <table className="w-full whitespace-nowrap text-center text-xs">
         <thead className="text-muted">
           <tr>
