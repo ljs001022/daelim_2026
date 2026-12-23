@@ -5,10 +5,12 @@ import PageBar, { Stat } from "@/components/PageBar";
 import AlertList from "@/components/process/AlertList";
 import SignalBoard from "@/components/process/SignalBoard";
 import SpecTable from "@/components/process/SpecTable";
-import StepFlow from "@/components/process/StepFlow";
 import WaferTable from "@/components/process/WaferTable";
+import FlowStrip from "@/components/sim/FlowStrip";
+import SimControls from "@/components/sim/SimControls";
 import { PROCESSES } from "@/lib/processes";
-import { getProcessDetail, type ProcessDetail } from "@/lib/queries";
+import { getProcessDetail, getSimulation, type ProcessDetail } from "@/lib/queries";
+import { STEPS } from "@/lib/sim/steps";
 import { summarize } from "@/lib/wafers";
 
 export function generateStaticParams() {
@@ -46,9 +48,9 @@ async function ProcessContent({ params }: Pick<ProcessPageProps, "params">) {
   );
 }
 
-// 왼쪽에 큰 차트와 웨이퍼 결과, 오른쪽에 이상 알림, 설비 상태, 기준을 둔다
+// 위에 공정 흐름, 왼쪽에 큰 차트와 웨이퍼 결과, 오른쪽에 이상 알림과 기준을 둔다
 async function ProcessData({ slug, title }: { slug: string; title: string }) {
-  const process = await getProcessDetail(slug);
+  const [process, sim] = await Promise.all([getProcessDetail(slug), getSimulation()]);
   if (!process) {
     return (
       <>
@@ -63,11 +65,11 @@ async function ProcessData({ slug, title }: { slug: string; title: string }) {
   return (
     <>
       <PageBar title={title}>
-        <Stat label="양품률" value={summary.yieldText} />
+        {sim && <SimControls sim={sim} />}
+        <Stat label="최근 양품률" value={summary.yieldText} />
         <Stat label="불량 웨이퍼" value={`${summary.bad} / ${summary.total}장`} warn={summary.bad > 0} />
-        <Stat label="이상 로트" value={`${summary.badLots}개`} warn={summary.badLots > 0} />
-        <Stat label="진행 중" value={`${summary.running}건`} />
       </PageBar>
+      {sim && <FlowStrip process={process} sim={sim} />}
 
       <div className="grid min-h-0 flex-1 gap-2 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="flex min-h-0 min-w-0 flex-col gap-2">
@@ -75,12 +77,11 @@ async function ProcessData({ slug, title }: { slug: string; title: string }) {
           <WaferTable
             parameters={process.parameters.filter((p) => p.kind === "RESULT")}
             wafers={summary.wafers}
-            className="shrink-0 lg:max-h-[40%]"
+            className="shrink-0 lg:max-h-[35%]"
           />
         </div>
         <div className="flex min-h-0 min-w-0 flex-col gap-2">
-          <AlertList alerts={process.alerts} className="lg:max-h-[45%] lg:shrink-0" />
-          <StepFlow process={process} className="lg:max-h-[35%] lg:shrink-0" />
+          <AlertList processes={[process]} className="lg:max-h-[60%] lg:shrink-0" />
           <SpecTable parameters={process.parameters} className="lg:flex-1" />
         </div>
       </div>
@@ -90,8 +91,10 @@ async function ProcessData({ slug, title }: { slug: string; title: string }) {
 
 // 사전 신호 항목마다, 로트별 측정값을 작업 시작부터 지난 시간에 맞춰 늘어놓는다
 function toSignals(process: ProcessDetail) {
+  const order = STEPS.flatMap((s) => s.signals.map((signal) => signal.code));
   return process.parameters
     .filter((p) => p.kind === "SIGNAL")
+    .sort((a, b) => order.indexOf(a.code) - order.indexOf(b.code)) // 공정 순서대로
     .map((p) => ({
       id: p.id,
       title: p.name,

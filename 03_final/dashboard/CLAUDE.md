@@ -2,6 +2,7 @@
 반도체 공정 운영 대시보드 (Next.js 16, React 19, TypeScript, Tailwind CSS 4)
 대림대 풀스택 특강 실습 프로젝트. 화면은 Supabase DB의 데이터를 lib/queries.ts로 읽는다. 예시 데이터는 prisma/seed.ts로 넣는다.
 (메뉴에서 뺀 라인 화면만 lib/mock.ts의 가짜 데이터를 쓴다)
+공정 시뮬레이션 규칙은 lib/sim/engine.ts(DB를 모르는 순수 계산), 단계 설정은 lib/sim/steps.ts, 저장은 lib/sim/actions.ts에 둔다.
 화면은 스크롤 없이 한눈에 보이는 촘촘한 구조로 만든다. PageBar와 Panel을 쓴다.
 
 ## 규칙

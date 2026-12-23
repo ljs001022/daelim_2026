@@ -1,27 +1,46 @@
 import Panel from "@/components/Panel";
+import EquipmentActions from "@/components/sim/EquipmentActions";
+import { formatTime } from "@/lib/format";
 import type { ProcessDetail } from "@/lib/queries";
 import { rangeText } from "@/lib/status";
 
-const timeFormat = new Intl.DateTimeFormat("ko-KR", {
-  timeZone: "Asia/Seoul",
-  month: "numeric",
-  day: "numeric",
-  hour: "2-digit",
-  minute: "2-digit",
-  hourCycle: "h23",
-});
+type AlertListProps = { processes: ProcessDetail[]; className?: string };
 
-type AlertListProps = { alerts: ProcessDetail["alerts"]; className?: string };
+// 지금 고장 난 설비를 맨 위에, 그 아래에 범위를 벗어난 측정값을 최근 순으로 보여 준다
+export default function AlertList({ processes, className }: AlertListProps) {
+  const broken = processes.flatMap((p) =>
+    p.equipment.filter((e) => e.status !== "NORMAL").map((e) => ({ ...e, slug: p.slug })),
+  );
+  const faults = broken.filter((e) => e.status === "FAULT").length;
+  const alerts = processes
+    .flatMap((p) => p.alerts)
+    .sort((a, b) => b.firstAt.getTime() - a.firstAt.getTime());
+  const empty = broken.length === 0 && alerts.length === 0;
 
-export default function AlertList({ alerts, className }: AlertListProps) {
   return (
     <Panel
-      title={alerts.length > 0 ? `⚠ 이상 ${alerts.length}건` : "✓ 이상 없음"}
-      note={alerts.length > 0 ? "최근 순" : undefined}
-      warn={alerts.length > 0}
+      title={empty ? "✓ 이상 없음" : faults > 0 ? `⚠ 설비 고장 ${faults}대` : `⚠ 측정값 이상 ${alerts.length}건`}
+      note={empty ? undefined : "최근 순"}
+      warn={!empty}
       className={className}
     >
-      {alerts.length === 0 && (
+      {broken.length > 0 && (
+        <ul className="divide-y divide-line border-b border-line bg-warn/15">
+          {broken.map((e) => (
+            <li key={e.id} className="flex items-center justify-between gap-2 px-3 py-1.5">
+              <span>
+                <strong className="block text-sm">{e.name}</strong>
+                <span className="text-xs text-muted">
+                  {e.status === "FAULT" ? "고장 · 지나면 불량" : "수리 중 · 멈춤"}
+                  {e.statusSince && ` · ${formatTime(e.statusSince)}`}
+                </span>
+              </span>
+              <EquipmentActions equipment={e} process={e.slug} />
+            </li>
+          ))}
+        </ul>
+      )}
+      {empty && (
         <p className="px-3 py-2 text-xs text-muted">모든 측정값이 정상 범위 안에 있어요.</p>
       )}
       <ul className="divide-y divide-line">
@@ -37,7 +56,7 @@ export default function AlertList({ alerts, className }: AlertListProps) {
             </p>
             <p className="text-xs text-muted">
               정상 {rangeText(a.parameter, a.parameter.unit)} · {a.count}회 · {a.equipment.step} ·{" "}
-              {timeFormat.format(a.firstAt)}
+              {formatTime(a.firstAt)}
             </p>
             {a.parameter.defect && (
               <p className="text-xs">

@@ -62,7 +62,7 @@ export default function WaferTable({ parameters, wafers, className }: WaferTable
                           key={`${p.id}-${n}`}
                           className={`px-1.5 ${i === 0 ? "border-l border-line" : ""} ${cell?.abnormal ? "bg-warn font-bold text-background" : ""}`}
                         >
-                          {cell ? cell.value.toFixed(1) : "-"}
+                          {cell ? cell.value.toFixed(p.unit === "개" ? 0 : 1) : "-"}
                         </td>
                       );
                     }),

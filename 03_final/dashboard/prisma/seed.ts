@@ -4,6 +4,7 @@ import "dotenv/config";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient, type Prisma } from "../lib/generated/prisma/client";
 import { PROCESSES } from "../lib/processes";
+import { START_TIME } from "../lib/sim/steps";
 
 const prisma = new PrismaClient({
   adapter: new PrismaPg({ connectionString: process.env.DIRECT_URL }),
@@ -21,12 +22,15 @@ const waferEquipment = [
 ];
 
 const waferParameters = [
+  { code: "pull_speed", name: "인상 속도", unit: "mm/분", kind: "SIGNAL", step: "잉곳 성장", target: 1, lower: 0.8, upper: 1.2, defect: "결정 결함", source: EXAMPLE },
   { code: "slurry_temp", name: "슬러리 온도", unit: "℃", kind: "SIGNAL", step: "절단", target: 25, lower: 23, upper: 27, defect: FLATNESS, source: EXAMPLE },
   { code: "wire_tension", name: "와이어 장력", unit: "N", kind: "SIGNAL", step: "절단", target: 25, lower: 23, upper: 27, defect: FLATNESS, source: EXAMPLE },
   { code: "polish_pressure", name: "연마 압력", unit: "bar", kind: "SIGNAL", step: "연마", target: 0.15, lower: 0.12, upper: 0.18, defect: FLATNESS, source: "300mm 연마 특허의 압력 범위 (원문 확인 필요)" },
+  { code: "water_flow", name: "초순수 유량", unit: "L/분", kind: "SIGNAL", step: "세정", target: 20, lower: 17, upper: 23, defect: "표면 결함", source: EXAMPLE },
   { code: "thickness", name: "두께", unit: "㎛", kind: "RESULT", step: "검사", target: 775, lower: 750, upper: 800, defect: FLATNESS, source: "300mm 표준 두께, 판매사 사양 ±25㎛" },
   { code: "ttv", name: "두께 편차", unit: "㎛", kind: "RESULT", step: "검사", target: null, lower: null, upper: 10, defect: FLATNESS, source: "판매사 사양 (5~10㎛ 이하)" },
   { code: "warp", name: "휨", unit: "㎛", kind: "RESULT", step: "검사", target: null, lower: null, upper: 30, defect: FLATNESS, source: "판매사 사양 (30㎛ 이하)" },
+  { code: "defect_count", name: "결함 수", unit: "개", kind: "RESULT", step: "검사", target: null, lower: null, upper: 10, defect: "결정 · 표면 결함", source: EXAMPLE },
 ] satisfies Omit<Prisma.ParameterCreateManyInput, "processId">[];
 
 // 실행할 때마다 같은 값이 나오는 작은 흔들림 (-1 ~ 1)
@@ -34,7 +38,8 @@ const noise = (seed: number) => Math.sin(seed * 12.9898) * Math.cos(seed * 4.141
 
 const HOUR = 60 * 60 * 1000;
 
-// 하루에 한 로트씩. W03은 절단 중 슬러리 온도가 올라가 휨 불량이 난 로트, W04는 절단 중
+// 하루에 한 로트씩. W03은 절단 중 슬러리 온도가 올라가 휨 불량이 난 로트, W04는 절단이
+// 막 끝나는 중이라 시뮬레이션이 이어받는다
 const waferLots = [
   { lotNo: "LOT-W01", day: "2026-12-20" },
   { lotNo: "LOT-W02", day: "2026-12-21" },
@@ -64,6 +69,7 @@ async function seedWafer(tx: Prisma.TransactionClient, processId: number) {
           lotNo: lot.lotNo,
           startedAt: at(from),
           endedAt: to === null ? null : at(to),
+          doneMinutes: to === null ? 330 : 0, // 절단에 걸리는 시간을 다 채운 상태
         },
       });
 
@@ -104,6 +110,7 @@ async function seedWafer(tx: Prisma.TransactionClient, processId: number) {
         { ...base, parameterId: parameterId("thickness"), value: round(775 + noise(seed + 10) * 8, 1) },
         { ...base, parameterId: parameterId("ttv"), value: round(4 + noise(seed + 20) * 1.5 + bend * 0.28, 1) },
         { ...base, parameterId: parameterId("warp"), value: round(16 + noise(seed + 30) * 4 + bend, 1) },
+        { ...base, parameterId: parameterId("defect_count"), value: Math.round(3 + noise(seed + 40) * 3) },
       );
     }
   }
@@ -120,8 +127,14 @@ async function main() {
   // 하나의 트랜잭션이라 중간에 실패하면 이전 데이터가 그대로 남는다
   const count = await prisma.$transaction(
     async (tx) => {
+      await tx.lot.deleteMany();
+      await tx.simulation.deleteMany();
       await tx.process.deleteMany(); // 연결된 설비, 항목, 작업, 측정값도 함께 지워진다
       const processes = await tx.process.createManyAndReturn({ data: PROCESSES });
+      await tx.simulation.create({ data: { id: 1, now: START_TIME } });
+      await tx.lot.create({
+        data: { lotNo: "LOT-W04", step: 1, status: "PROCESSING", createdAt: new Date("2026-12-22T10:00:00+09:00") },
+      });
       return seedWafer(tx, processes.find((p) => p.slug === "wafer")!.id);
     },
     { timeout: 60_000 },

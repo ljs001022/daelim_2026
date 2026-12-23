@@ -25,18 +25,18 @@ export default function SignalBoard({ signals }: { signals: Signal[] }) {
               key={s.id}
               aria-pressed={s.id === selected.id}
               onClick={() => setSelectedId(s.id)}
-              className={`flex min-w-44 flex-1 items-center gap-3 border-b-2 px-3 py-1.5 text-left ${s.id === selected.id ? "border-accent bg-accent/10" : "border-transparent hover:bg-background/40"}`}
+              className={`flex min-w-38 flex-1 items-center gap-1 border-b-2 px-2 py-1.5 text-left ${s.id === selected.id ? "border-accent bg-accent/10" : "border-transparent hover:bg-background/40"}`}
             >
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-xs text-muted">
-                  {s.title} · {s.step}
+                  {s.title}
                 </span>
                 <strong className="block whitespace-nowrap">
                   {latest?.points.at(-1)?.value ?? "-"}
                   <span className="text-xs font-normal text-muted"> {s.unit}</span>
                 </strong>
                 <span className={`block truncate text-xs ${bad.length > 0 ? "font-bold text-warn" : "text-muted"}`}>
-                  {bad.length > 0 ? `⚠ ${bad.map((l) => l.lotNo).join(", ")}` : `정상 ${rangeText(s, "")}`}
+                  {bad.length > 0 ? `⚠ 이상 로트 ${bad.length}개` : `정상 ${rangeText(s, "")}`}
                 </span>
               </span>
               <Sparkline signal={s} />
@@ -68,7 +68,7 @@ function Sparkline({ signal }: { signal: Signal }) {
   const maxMinute = Math.max(...points.map((p) => p.minute)) || 1;
 
   return (
-    <svg viewBox="0 0 64 28" className="h-7 w-16 shrink-0" aria-hidden>
+    <svg viewBox="0 0 64 28" className="h-6 w-12 shrink-0 2xl:h-7 2xl:w-16" aria-hidden>
       {[...signal.series]
         .sort((a, b) => Number(a.abnormal) - Number(b.abnormal))
         .map((s) => (

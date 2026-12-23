@@ -28,6 +28,18 @@ enum Recipe {
   WET // 습식 산화
 }
 
+enum EquipmentStatus {
+  NORMAL
+  FAULT // 고장. 계속 돌아가지만 지나는 로트가 불량이 된다
+  REPAIR // 수리 중. 멈춘다
+}
+
+enum LotStatus {
+  WAITING // 다음 설비를 기다림
+  PROCESSING
+  DONE
+}
+
 model Process {
   id         Int         @id @default(autoincrement())
   order      Int         @unique // 8대 공정 순서
@@ -39,13 +51,16 @@ model Process {
 }
 
 model Equipment {
-  id        Int     @id @default(autoincrement())
-  processId Int
-  order     Int // 공정 안에서 쓰는 순서
-  name      String
-  step      String // 사용 단계 (절단, 연마 ...)
-  process   Process @relation(fields: [processId], references: [id], onDelete: Cascade)
-  runs      Run[]
+  id          Int             @id @default(autoincrement())
+  processId   Int
+  order       Int // 공정 안에서 쓰는 순서
+  name        String
+  step        String // 사용 단계 (절단, 연마 ...)
+  status      EquipmentStatus @default(NORMAL)
+  statusSince DateTime? // 지금 상태가 된 시각 (가상 시간)
+  process     Process         @relation(fields: [processId], references: [id], onDelete: Cascade)
+  runs        Run[]
+  faults      Fault[]
 
   @@unique([processId, name])
 }
@@ -79,6 +94,7 @@ model Run {
   recipe      Recipe?
   startedAt   DateTime
   endedAt     DateTime? // null이면 진행 중
+  doneMinutes Float     @default(0) // 시뮬레이션에서 가공한 시간. 수리로 멈춘 시간은 빠진다
   equipment   Equipment @relation(fields: [equipmentId], references: [id], onDelete: Cascade)
   readings    Reading[]
 
@@ -99,4 +115,38 @@ model Reading {
 
   @@index([runId])
   @@index([parameterId])
+}
+
+// ---- 시뮬레이션 ----
+
+// 공장 전체에 한 줄(id = 1)만 있다
+model Simulation {
+  id         Int      @id @default(1)
+  now        DateTime // 가상 시계
+  running    Boolean  @default(true)
+  lastTickAt DateTime @default(now()) // 마지막으로 시간을 진행한 실제 시각
+  version    Int      @default(0) // 바뀔 때마다 1씩 는다. 동시에 고치는 것을 막는 데 쓴다
+}
+
+// 공장에 투입한 재료. 웨이퍼 5장 분량이 함께 움직인다
+model Lot {
+  id         Int       @id @default(autoincrement())
+  lotNo      String    @unique
+  step       Int       @default(0) // lib/sim/steps.ts의 STEPS 순서
+  status     LotStatus @default(WAITING)
+  defect     String? // 고장 난 설비를 지나며 생긴 불량
+  createdAt  DateTime // 가상 시간
+  finishedAt DateTime?
+}
+
+// 설비 고장과 수리 이력 (가상 시간)
+model Fault {
+  id          Int       @id @default(autoincrement())
+  equipmentId Int
+  startedAt   DateTime
+  repairAt    DateTime? // 수리를 시작한 시각
+  repairedAt  DateTime? // 수리가 끝난 시각
+  equipment   Equipment @relation(fields: [equipmentId], references: [id], onDelete: Cascade)
+
+  @@index([equipmentId])
 }

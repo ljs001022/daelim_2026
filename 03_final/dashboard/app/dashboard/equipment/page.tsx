@@ -4,7 +4,9 @@ import PageBar, { Stat } from "@/components/PageBar";
 import Panel from "@/components/Panel";
 import DeleteButton from "@/components/equipment/DeleteButton";
 import EquipmentForm from "@/components/equipment/EquipmentForm";
-import { getEquipmentByProcess } from "@/lib/queries";
+import EquipmentActions from "@/components/sim/EquipmentActions";
+import { formatTime } from "@/lib/format";
+import { getEquipmentByProcess, getRecentFaults } from "@/lib/queries";
 
 const TITLE = "설비 관리";
 
@@ -17,7 +19,7 @@ export default function EquipmentPage() {
 }
 
 async function EquipmentContent() {
-  const processes = await getEquipmentByProcess();
+  const [processes, faults] = await Promise.all([getEquipmentByProcess(), getRecentFaults()]);
   if (processes.length === 0) {
     return (
       <>
@@ -28,14 +30,14 @@ async function EquipmentContent() {
   }
 
   const all = processes.flatMap((p) => p.equipment);
-  const abnormal = all.filter((e) => e.abnormal).length;
+  const broken = all.filter((e) => e.status === "FAULT").length;
 
   return (
     <>
       <PageBar title={TITLE}>
         <Stat label="등록된 설비" value={`${all.length}대`} />
         <Stat label="작업 중" value={`${all.filter((e) => e.running).length}대`} />
-        <Stat label="최근 작업 이상" value={`${abnormal}대`} warn={abnormal > 0} />
+        <Stat label="고장" value={`${broken}대`} warn={broken > 0} />
       </PageBar>
 
       <div className="grid min-h-0 flex-1 gap-2 lg:grid-cols-[minmax(0,1fr)_20rem]">
@@ -48,6 +50,7 @@ async function EquipmentContent() {
                 <th className="pr-3">설비</th>
                 <th className="pr-3">최근 로트</th>
                 <th className="pr-3">상태</th>
+                <th className="pr-3">수리</th>
                 <th className="pr-3">관리</th>
               </tr>
             </thead>
@@ -58,13 +61,20 @@ async function EquipmentContent() {
                     <th className="px-3 py-1.5">
                       {p.order}. {p.name}
                     </th>
-                    <td colSpan={5} className="text-muted">
+                    <td colSpan={6} className="text-muted">
                       등록된 설비 없음
                     </td>
                   </tr>
                 )}
                 {p.equipment.map((e, i) => {
-                  const state = e.running ? "작업 중" : e.lotNo ? "완료" : "작업 없음";
+                  const bad = e.status === "FAULT";
+                  const state = bad
+                    ? "⚠ 고장"
+                    : e.status === "REPAIR"
+                      ? "수리 중"
+                      : e.running
+                        ? "작업 중"
+                        : "대기";
                   return (
                     <tr key={e.id}>
                       {i === 0 && (
@@ -75,8 +85,11 @@ async function EquipmentContent() {
                       <td className="py-1.5 pr-3 text-muted">{e.step}</td>
                       <td className="pr-3 font-bold">{e.name}</td>
                       <td className="pr-3">{e.lotNo ?? "-"}</td>
-                      <td className={`pr-3 font-bold ${e.abnormal ? "text-warn" : e.lotNo ? "text-accent" : "text-muted"}`}>
-                        {e.abnormal ? `⚠ 이상 · ${state}` : state}
+                      <td className={`pr-3 font-bold ${bad ? "text-warn" : e.running ? "text-accent" : "text-muted"}`}>
+                        {state}
+                      </td>
+                      <td className="pr-3">
+                        <EquipmentActions equipment={e} process={p.slug} />
                       </td>
                       <td className="pr-3">
                         {e.runCount > 0 ? (
@@ -93,16 +106,31 @@ async function EquipmentContent() {
           </table>
         </Panel>
 
-        <Panel title="설비 등록" className="self-start">
-          <EquipmentForm
-            processes={processes.map((p) => ({
-              id: p.id,
-              order: p.order,
-              name: p.name,
-              steps: [...new Set(p.equipment.map((e) => e.step))],
-            }))}
-          />
-        </Panel>
+        <div className="flex min-h-0 min-w-0 flex-col gap-2">
+          <Panel title="설비 등록" className="shrink-0">
+            <EquipmentForm
+              processes={processes.map((p) => ({
+                id: p.id,
+                order: p.order,
+                name: p.name,
+                steps: [...new Set(p.equipment.map((e) => e.step))],
+              }))}
+            />
+          </Panel>
+          <Panel title="고장 이력" note="공장 시각, 최근 20건" className="lg:flex-1">
+            {faults.length === 0 && <p className="px-3 py-2 text-xs text-muted">아직 고장이 없어요.</p>}
+            <ul className="divide-y divide-line text-xs">
+              {faults.map((f) => (
+                <li key={f.id} className="flex justify-between gap-2 px-3 py-1.5">
+                  <strong>{f.equipment.name}</strong>
+                  <span className={f.repairedAt ? "text-muted" : "text-warn"}>
+                    {formatTime(f.startedAt)} ~ {f.repairedAt ? formatTime(f.repairedAt) : f.repairAt ? "수리 중" : "고장 중"}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </Panel>
+        </div>
       </div>
     </>
   );

@@ -69,6 +69,7 @@ export default function TrendChart({ title, unit, lower, upper, series }: Signal
 
   const { ticks, digits } = niceTicks(min, max, Math.max(3, Math.floor(h / 60)));
   const timeTicks = niceTicks(0, maxMinute, Math.max(3, Math.floor(w / 130))).ticks;
+  const newestAbnormal = series.filter((s) => s.abnormal).at(-1); // 축의 값 표시는 겹치지 않게 최근 로트만
   const activeMinute = active === null ? null : minutes[active];
 
   function onPointerMove(event: PointerEvent<SVGSVGElement>) {
@@ -206,10 +207,14 @@ export default function TrendChart({ title, unit, lower, upper, series }: Signal
                       >
                         {s.lotNo}
                       </text>
-                      <rect x={right + 1} y={y(last.value) - 9} width={PAD.right - 4} height={18} rx={2} className="fill-warn" />
-                      <text x={right + 6} y={y(last.value) + 4} className="fill-background font-bold">
-                        {last.value}
-                      </text>
+                      {s === newestAbnormal && (
+                        <>
+                          <rect x={right + 1} y={y(last.value) - 9} width={PAD.right - 4} height={18} rx={2} className="fill-warn" />
+                          <text x={right + 6} y={y(last.value) + 4} className="fill-background font-bold">
+                            {last.value}
+                          </text>
+                        </>
+                      )}
                     </>
                   )}
                 </g>
