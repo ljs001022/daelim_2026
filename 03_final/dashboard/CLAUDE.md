@@ -5,6 +5,8 @@
 공정 시뮬레이션 규칙은 lib/sim/engine.ts(DB를 모르는 순수 계산), 단계 설정은 lib/sim/steps.ts, 저장은 lib/sim/actions.ts에 둔다.
 화면은 스크롤 없이 한눈에 보이는 촘촘한 구조로 만든다. PageBar와 Panel을 쓴다.
 
+이어서 작업할 때는 HANDOFF.md(현재 상태, 다음 할 일, 주의할 점)를 먼저 읽는다.
+
 ## 규칙
 - 서버 작업은 Server Action 우선, 외부에 열어야 할 때만 API(Route Handler)
 - 스타일은 Tailwind. 색은 app/globals.css의 테마 색(panel, line, muted, accent, warn)을 쓴다
