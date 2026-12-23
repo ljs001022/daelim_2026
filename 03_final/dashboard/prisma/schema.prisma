@@ -15,3 +15,88 @@ model Line {
   yield Float // 수율 (%)
   temp  Float // 온도 (℃)
 }
+
+// ---- 공정 대시보드 (공정 1~6이 함께 쓰는 테이블) ----
+
+enum ParameterKind {
+  SIGNAL // 불량 전에 볼 수 있는 신호 (시간 단위)
+  RESULT // 가공이 끝난 뒤 잰 결과 (웨이퍼 단위)
+}
+
+enum Recipe {
+  DRY // 건식 산화
+  WET // 습식 산화
+}
+
+model Process {
+  id         Int         @id @default(autoincrement())
+  order      Int         @unique // 8대 공정 순서
+  slug       String      @unique // 주소에 쓰는 이름 (wafer, oxidation)
+  name       String
+  ready      Boolean     @default(false) // false면 "준비 중"
+  equipment  Equipment[]
+  parameters Parameter[]
+}
+
+model Equipment {
+  id        Int     @id @default(autoincrement())
+  processId Int
+  order     Int // 공정 안에서 쓰는 순서
+  name      String
+  step      String // 사용 단계 (절단, 연마 ...)
+  process   Process @relation(fields: [processId], references: [id], onDelete: Cascade)
+  runs      Run[]
+
+  @@unique([processId, name])
+}
+
+// 측정 항목과 정상 범위. 기준이 바뀌면 코드가 아니라 이 테이블을 고친다
+model Parameter {
+  id        Int           @id @default(autoincrement())
+  processId Int
+  code      String
+  name      String
+  unit      String
+  kind      ParameterKind
+  step      String? // 이 단계에서 잰 값만 판정한다. null이면 항상 판정
+  recipe    Recipe? // 건식/습식마다 기준이 다를 때만 넣는다
+  target    Float?
+  lower     Float?
+  upper     Float?
+  defect    String? // 범위를 벗어나면 의심할 불량
+  source    String // 기준값의 근거
+  process   Process       @relation(fields: [processId], references: [id], onDelete: Cascade)
+  readings  Reading[]
+
+  @@index([processId])
+}
+
+// 설비 한 대가 로트 하나를 처리한 작업
+model Run {
+  id          Int       @id @default(autoincrement())
+  equipmentId Int
+  lotNo       String
+  recipe      Recipe?
+  startedAt   DateTime
+  endedAt     DateTime? // null이면 진행 중
+  equipment   Equipment @relation(fields: [equipmentId], references: [id], onDelete: Cascade)
+  readings    Reading[]
+
+  @@unique([equipmentId, lotNo])
+}
+
+model Reading {
+  id          Int       @id @default(autoincrement())
+  runId       Int
+  parameterId Int
+  value       Float
+  measuredAt  DateTime
+  step        String // 잰 순간의 단계
+  waferNo     Int? // 웨이퍼 단위로 잰 값일 때
+  position    String? // 관 안의 위치 (입구, 중앙, 출구)
+  run         Run       @relation(fields: [runId], references: [id], onDelete: Cascade)
+  parameter   Parameter @relation(fields: [parameterId], references: [id], onDelete: Cascade)
+
+  @@index([runId])
+  @@index([parameterId])
+}

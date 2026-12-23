@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { initialLines } from "@/lib/mock";
+import { PROCESSES } from "@/lib/processes";
 import { useDashboardStore } from "@/lib/store";
 
 export default function Sidebar() {
@@ -23,12 +23,20 @@ export default function Sidebar() {
       </nav>
 
       <nav className="flex flex-col gap-1">
-        <p className="px-4 text-xs text-muted">라인</p>
-        {initialLines.map((line) => {
-          const href = `/dashboard/lines/${line.id}`;
+        <p className="px-4 text-xs text-muted">전공정</p>
+        {PROCESSES.map(({ order, slug, name, ready }) => {
+          const label = `${order}. ${name}`;
+          if (!ready) {
+            return (
+              <p key={slug} className="px-4 py-2 text-muted/60">
+                {label} <span className="text-xs">준비 중</span>
+              </p>
+            );
+          }
+          const href = `/dashboard/processes/${slug}`;
           return (
-            <Link key={line.id} href={href} className={item(href, pathname === href)} onClick={() => selectLine(line.id)}>
-              {line.name}
+            <Link key={slug} href={href} className={item(href, pathname === href)}>
+              {label}
             </Link>
           );
         })}
