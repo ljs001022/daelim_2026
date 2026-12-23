@@ -1,15 +1,15 @@
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
-import Clock from "@/components/Clock";
-import KpiCard from "@/components/KpiCard";
+import Notice from "@/components/Notice";
+import PageBar, { Stat } from "@/components/PageBar";
 import AlertList from "@/components/process/AlertList";
+import SignalBoard from "@/components/process/SignalBoard";
 import SpecTable from "@/components/process/SpecTable";
 import StepFlow from "@/components/process/StepFlow";
-import TrendChart from "@/components/process/TrendChart";
 import WaferTable from "@/components/process/WaferTable";
 import { PROCESSES } from "@/lib/processes";
-import { getProcessDetail } from "@/lib/queries";
-import { groupByWafer } from "@/lib/wafers";
+import { getProcessDetail, type ProcessDetail } from "@/lib/queries";
+import { summarize } from "@/lib/wafers";
 
 export function generateStaticParams() {
   return PROCESSES.map(({ slug }) => ({ slug }));
@@ -29,98 +29,88 @@ async function ProcessContent({ params }: Pick<ProcessPageProps, "params">) {
   const { slug } = await params;
   const info = PROCESSES.find((p) => p.slug === slug);
   if (!info) notFound();
+  const title = `${info.order}. ${info.name}`;
 
-  return (
-    <>
-      <header className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold">
-          공정 {info.order}. {info.name}
-        </h1>
-        <Clock />
-      </header>
-      {info.ready ? (
-        <Suspense fallback={<p className="text-muted">측정값을 불러오는 중...</p>}>
-          <ProcessData slug={slug} />
-        </Suspense>
-      ) : (
+  if (!info.ready) {
+    return (
+      <>
+        <PageBar title={title} />
         <Notice>아직 준비 중인 공정이에요.</Notice>
-      )}
-    </>
+      </>
+    );
+  }
+  return (
+    <Suspense fallback={<PageBar title={title} />}>
+      <ProcessData slug={slug} title={title} />
+    </Suspense>
   );
 }
 
-// DB를 읽는 부분. 위의 제목은 먼저 보이고 이 부분은 준비되는 대로 채워진다
-async function ProcessData({ slug }: { slug: string }) {
+// 왼쪽에 큰 차트와 웨이퍼 결과, 오른쪽에 이상 알림, 설비 상태, 기준을 둔다
+async function ProcessData({ slug, title }: { slug: string; title: string }) {
   const process = await getProcessDetail(slug);
   if (!process) {
-    return <Notice>DB에 이 공정의 데이터가 없어요. npx prisma db seed로 예시 데이터를 넣어 주세요.</Notice>;
+    return (
+      <>
+        <PageBar title={title} />
+        <Notice>DB에 이 공정의 데이터가 없어요. npx prisma db seed로 예시 데이터를 넣어 주세요.</Notice>
+      </>
+    );
   }
 
-  const wafers = groupByWafer(process);
-  const good = wafers.filter((w) => !w.abnormal).length;
-  const badLots = new Set(process.alerts.map((a) => a.lotNo)).size;
-  const running = process.runs.filter((r) => r.endedAt === null).length;
-  const signals = process.parameters.filter((p) => p.kind === "SIGNAL");
-  const results = process.parameters.filter((p) => p.kind === "RESULT");
+  const summary = summarize(process);
 
   return (
     <>
-      <AlertList alerts={process.alerts} />
+      <PageBar title={title}>
+        <Stat label="양품률" value={summary.yieldText} />
+        <Stat label="불량 웨이퍼" value={`${summary.bad} / ${summary.total}장`} warn={summary.bad > 0} />
+        <Stat label="이상 로트" value={`${summary.badLots}개`} warn={summary.badLots > 0} />
+        <Stat label="진행 중" value={`${summary.running}건`} />
+      </PageBar>
 
-      <section className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <KpiCard
-          title={`양품률 (${good} / ${wafers.length}장)`}
-          value={wafers.length > 0 ? `${((good / wafers.length) * 100).toFixed(1)}%` : "-"}
-        />
-        <KpiCard title="불량 웨이퍼" value={`${wafers.length - good}장`} warn={good < wafers.length} />
-        <KpiCard title="이상 로트" value={`${badLots}개`} warn={badLots > 0} />
-        <KpiCard title="진행 중인 작업" value={`${running}건`} />
-      </section>
-
-      <StepFlow process={process} />
-
-      <section>
-        <h2 className="mb-3 text-lg font-bold">
-          불량 전에 볼 수 있는 신호
-          <span className="ml-2 text-sm font-normal text-muted">점선은 정상 범위</span>
-        </h2>
-        <div className="grid gap-4 xl:grid-cols-2">
-          {signals.map((p) => (
-            <TrendChart
-              key={p.id}
-              title={p.name}
-              unit={p.unit}
-              step={p.step ?? "전체"}
-              lower={p.lower}
-              upper={p.upper}
-              series={process.runs.flatMap((run) => {
-                const points = run.readings
-                  .filter((r) => r.parameterId === p.id)
-                  .map((r) => ({
-                    minute: Math.round((r.measuredAt.getTime() - run.startedAt.getTime()) / 60_000),
-                    value: r.value,
-                  }));
-                if (points.length === 0) return [];
-                const abnormal = process.alerts.some(
-                  (a) => a.runId === run.id && a.parameter.id === p.id,
-                );
-                return [{ lotNo: run.lotNo, abnormal, points }];
-              })}
-            />
-          ))}
+      <div className="grid min-h-0 flex-1 gap-2 lg:grid-cols-[minmax(0,1fr)_20rem]">
+        <div className="flex min-h-0 min-w-0 flex-col gap-2">
+          <SignalBoard signals={toSignals(process)} />
+          <WaferTable
+            parameters={process.parameters.filter((p) => p.kind === "RESULT")}
+            wafers={summary.wafers}
+            className="shrink-0 lg:max-h-[40%]"
+          />
         </div>
-      </section>
-
-      <WaferTable parameters={results} wafers={wafers} />
-      <SpecTable parameters={process.parameters} />
+        <div className="flex min-h-0 min-w-0 flex-col gap-2">
+          <AlertList alerts={process.alerts} className="lg:max-h-[45%] lg:shrink-0" />
+          <StepFlow process={process} className="lg:max-h-[35%] lg:shrink-0" />
+          <SpecTable parameters={process.parameters} className="lg:flex-1" />
+        </div>
+      </div>
     </>
   );
 }
 
-function Notice({ children }: { children: React.ReactNode }) {
-  return (
-    <section className="rounded-xl border border-dashed border-line bg-panel px-6 py-10 text-center text-muted">
-      {children}
-    </section>
-  );
+// 사전 신호 항목마다, 로트별 측정값을 작업 시작부터 지난 시간에 맞춰 늘어놓는다
+function toSignals(process: ProcessDetail) {
+  return process.parameters
+    .filter((p) => p.kind === "SIGNAL")
+    .map((p) => ({
+      id: p.id,
+      title: p.name,
+      unit: p.unit,
+      step: p.step ?? "전체",
+      lower: p.lower,
+      upper: p.upper,
+      series: [...process.runs]
+        .sort((a, b) => a.startedAt.getTime() - b.startedAt.getTime())
+        .flatMap((run) => {
+          const points = run.readings
+            .filter((r) => r.parameterId === p.id)
+            .map((r) => ({
+              minute: Math.round((r.measuredAt.getTime() - run.startedAt.getTime()) / 60_000),
+              value: r.value,
+            }));
+          if (points.length === 0) return [];
+          const abnormal = process.alerts.some((a) => a.runId === run.id && a.parameter.id === p.id);
+          return [{ lotNo: run.lotNo, abnormal, points }];
+        }),
+    }));
 }

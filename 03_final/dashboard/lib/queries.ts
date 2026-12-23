@@ -11,7 +11,7 @@ export async function getProcessDetail(slug: string) {
     include: {
       parameters: { orderBy: { id: "asc" } },
       equipment: {
-        orderBy: { order: "asc" },
+        orderBy: [{ order: "asc" }, { id: "asc" }],
         include: {
           runs: {
             orderBy: { startedAt: "asc" },
@@ -57,3 +57,36 @@ export async function getProcessDetail(slug: string) {
 }
 
 export type ProcessDetail = NonNullable<Awaited<ReturnType<typeof getProcessDetail>>>;
+
+// 설비 관리 화면: 공정 1~6의 설비와 설비마다 가장 최근 작업의 상태
+export async function getEquipmentByProcess() {
+  await connection();
+
+  const processes = await prisma.process.findMany({
+    orderBy: { order: "asc" },
+    include: {
+      equipment: {
+        orderBy: [{ order: "asc" }, { id: "asc" }],
+        include: {
+          _count: { select: { runs: true } },
+          runs: {
+            orderBy: { startedAt: "desc" },
+            take: 1,
+            include: { readings: { include: { parameter: true } } },
+          },
+        },
+      },
+    },
+  });
+
+  return processes.map((process) => ({
+    ...process,
+    equipment: process.equipment.map(({ runs: [latest], _count, ...equipment }) => ({
+      ...equipment,
+      runCount: _count.runs,
+      lotNo: latest?.lotNo ?? null,
+      running: latest !== undefined && latest.endedAt === null,
+      abnormal: latest?.readings.some((r) => isAbnormal(r.parameter, r)) ?? false,
+    })),
+  }));
+}

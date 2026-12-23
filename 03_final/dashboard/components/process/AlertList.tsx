@@ -1,3 +1,4 @@
+import Panel from "@/components/Panel";
 import type { ProcessDetail } from "@/lib/queries";
 import { rangeText } from "@/lib/status";
 
@@ -10,51 +11,42 @@ const timeFormat = new Intl.DateTimeFormat("ko-KR", {
   hourCycle: "h23",
 });
 
-// 관리자가 가장 먼저 봐야 할 정보라서 화면 맨 위에 둔다
-export default function AlertList({ alerts }: { alerts: ProcessDetail["alerts"] }) {
-  if (alerts.length === 0) {
-    return (
-      <section className="rounded-xl border border-line bg-panel px-6 py-5">
-        <h2 className="text-lg font-bold">✓ 이상 없음</h2>
-        <p className="mt-1 text-sm text-muted">모든 측정값이 정상 범위 안에 있어요.</p>
-      </section>
-    );
-  }
+type AlertListProps = { alerts: ProcessDetail["alerts"]; className?: string };
 
-  const lotCount = new Set(alerts.map((a) => a.lotNo)).size;
-
+export default function AlertList({ alerts, className }: AlertListProps) {
   return (
-    <section className="rounded-xl border border-warn bg-warn/10 px-6 py-5">
-      <h2 className="text-lg font-bold">
-        ⚠ 이상 로트 {lotCount}개
-        <span className="ml-2 text-sm font-normal text-muted">최근에 발생한 순서</span>
-      </h2>
-      <ul className="mt-3 flex flex-col divide-y divide-line">
+    <Panel
+      title={alerts.length > 0 ? `⚠ 이상 ${alerts.length}건` : "✓ 이상 없음"}
+      note={alerts.length > 0 ? "최근 순" : undefined}
+      warn={alerts.length > 0}
+      className={className}
+    >
+      {alerts.length === 0 && (
+        <p className="px-3 py-2 text-xs text-muted">모든 측정값이 정상 범위 안에 있어요.</p>
+      )}
+      <ul className="divide-y divide-line">
         {alerts.map((a) => (
-          <li
-            key={`${a.runId}-${a.parameter.id}`}
-            className="flex flex-wrap items-baseline gap-x-4 gap-y-1 py-2"
-          >
-            <span className="font-bold">{a.lotNo}</span>
-            <span>
-              {a.parameter.name}{" "}
-              <strong className="text-warn">
+          <li key={`${a.runId}-${a.parameter.id}`} className="px-3 py-1.5">
+            <p className="flex items-baseline gap-2 text-sm">
+              <strong>{a.lotNo}</strong>
+              <span>{a.parameter.name}</span>
+              <strong className="ml-auto text-warn">
                 {a.worst}
                 {a.parameter.unit}
               </strong>
-            </span>
-            <span className="text-sm text-muted">
-              정상 {rangeText(a.parameter, a.parameter.unit)} · {a.count}회 벗어남 ·{" "}
-              {a.equipment.step} 단계 · {timeFormat.format(a.firstAt)}부터
-            </span>
+            </p>
+            <p className="text-xs text-muted">
+              정상 {rangeText(a.parameter, a.parameter.unit)} · {a.count}회 · {a.equipment.step} ·{" "}
+              {timeFormat.format(a.firstAt)}
+            </p>
             {a.parameter.defect && (
-              <span className="text-sm">
+              <p className="text-xs">
                 {a.parameter.kind === "SIGNAL" ? "예상 불량" : "불량"}: {a.parameter.defect}
-              </span>
+              </p>
             )}
           </li>
         ))}
       </ul>
-    </section>
+    </Panel>
   );
 }

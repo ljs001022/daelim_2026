@@ -38,3 +38,17 @@ export function groupByWafer(process: ProcessDetail): WaferResult[] {
   }
   return [...wafers.values()];
 }
+
+// 공정 하나의 핵심 수치
+export function summarize(process: ProcessDetail) {
+  const wafers = groupByWafer(process);
+  const good = wafers.filter((w) => !w.abnormal).length;
+  return {
+    wafers,
+    total: wafers.length,
+    bad: wafers.length - good,
+    yieldText: wafers.length > 0 ? `${((good / wafers.length) * 100).toFixed(1)}%` : "-",
+    badLots: new Set(process.alerts.map((a) => a.lotNo)).size,
+    running: process.runs.filter((r) => r.endedAt === null).length,
+  };
+}

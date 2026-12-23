@@ -1,6 +1,7 @@
 @import "tailwindcss";
 
 :root {
+  color-scheme: dark; /* 스크롤바와 입력칸도 어둡게 */
   --background: #0f1b2d;
   --foreground: #eef3f7;
 }

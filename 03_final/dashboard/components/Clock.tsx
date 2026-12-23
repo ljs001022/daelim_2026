@@ -14,5 +14,5 @@ export default function Clock() {
     return () => clearInterval(timer); // 화면에서 사라질 때 타이머 정리
   }, []);
 
-  return <p className="text-xl tabular-nums text-accent">{now || "--:--:--"}</p>;
+  return <p className="text-sm tabular-nums text-accent">{now || "--:--:--"}</p>;
 }
