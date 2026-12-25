@@ -4,7 +4,7 @@ import Notice from "@/components/Notice";
 import PageBar, { Stat } from "@/components/PageBar";
 import AlertList from "@/components/process/AlertList";
 import LotMatrix from "@/components/process/LotMatrix";
-import FlowStrip from "@/components/sim/FlowStrip";
+import FactoryLine from "@/components/sim/FactoryLine";
 import SimControls from "@/components/sim/SimControls";
 import { PROCESSES } from "@/lib/processes";
 import { getProcessDetail, getSimulation } from "@/lib/queries";
@@ -82,12 +82,12 @@ async function Overview() {
         })}
       </nav>
 
-      {sim && details.map((p) => <FlowStrip key={p.id} process={p} sim={sim} />)}
+      {sim && details.map((p) => <FactoryLine key={p.id} process={p} sim={sim} />)}
 
-      <div className="grid min-h-0 flex-1 gap-2 lg:grid-cols-[minmax(0,1fr)_20rem]">
-        <div className="flex min-h-0 min-w-0 flex-col gap-2">
+      <div className="grid min-h-44 flex-1 gap-2 lg:grid-cols-[minmax(0,1fr)_20rem]">
+        <div className="grid min-h-0 min-w-0 gap-2 xl:grid-cols-[3fr_2fr]">
           {details.map((p) => (
-            <LotMatrix key={p.id} process={p} className="lg:flex-1" />
+            <LotMatrix key={p.id} process={p} />
           ))}
         </div>
         <AlertList processes={details} />

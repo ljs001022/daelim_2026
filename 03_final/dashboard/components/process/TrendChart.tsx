@@ -9,8 +9,11 @@ export type Signal = {
   step: string;
   lower: number | null;
   upper: number | null;
+  by?: string; // 선 하나가 무엇인지. 없으면 로트
+  note?: string; // 어느 로트의 값인지 따로 적을 때
   series: {
-    lotNo: string;
+    lotNo: string; // 선의 이름
+    dash?: string; // 선 모양. 위치별 선을 색 없이도 구분할 때
     abnormal: boolean;
     points: { minute: number; value: number }[]; // minute: 작업 시작 뒤 지난 시간(분)
   }[];
@@ -29,7 +32,7 @@ function niceTicks(min: number, max: number, count: number) {
 }
 
 // 칸을 가득 채우는 큰 차트. 이상 로트만 주황색으로 강조하고 정상 범위 밖은 옅게 칠한다
-export default function TrendChart({ title, unit, lower, upper, series }: Signal) {
+export default function TrendChart({ title, unit, step, note, lower, upper, series }: Signal) {
   const boxRef = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ w: 800, h: 320 });
   const [active, setActive] = useState<number | null>(null);
@@ -93,6 +96,7 @@ export default function TrendChart({ title, unit, lower, upper, series }: Signal
       {/* 주식 차트의 시세 줄처럼, 가리킨 시점의 값을 위쪽 한 줄에 보여 준다 */}
       <p className="flex shrink-0 flex-wrap gap-x-4 px-3 pt-2 text-xs tabular-nums">
         <span className="w-16 text-muted">{activeMinute === null ? "마지막 값" : `${activeMinute}분 뒤`}</span>
+        {note && <span>{note}</span>}
         {series.map((s) => {
           const point =
             activeMinute === null
@@ -100,7 +104,9 @@ export default function TrendChart({ title, unit, lower, upper, series }: Signal
               : s.points.find((p) => p.minute === activeMinute);
           return (
             <span key={s.lotNo} className="flex items-center gap-1.5">
-              <i className={`h-0.5 w-3 ${s.abnormal ? "bg-warn" : "bg-muted"}`} />
+              <svg viewBox="0 0 24 4" className="h-1 w-6" aria-hidden>
+                <line x2={24} y1={2} y2={2} strokeWidth={2} strokeDasharray={s.dash} className={s.abnormal ? "stroke-warn" : "stroke-muted"} />
+              </svg>
               <span className="text-muted">{s.lotNo}</span>
               <strong>{point ? `${point.value}${unit}` : "-"}</strong>
             </span>
@@ -140,7 +146,7 @@ export default function TrendChart({ title, unit, lower, upper, series }: Signal
             <g key={t}>
               <line x1={x(t)} x2={x(t)} y1={PAD.top} y2={bottom} className="stroke-line" />
               <text x={x(t)} y={h - 7} textAnchor={t === 0 ? "start" : "middle"} className="fill-muted">
-                {t === 0 ? "작업 시작" : `${t}분`}
+                {t === 0 ? `${step} 시작` : `${t}분`}
               </text>
             </g>
           ))}
@@ -184,6 +190,7 @@ export default function TrendChart({ title, unit, lower, upper, series }: Signal
                     points={s.points.map((p) => `${x(p.minute)},${y(p.value)}`).join(" ")}
                     fill="none"
                     strokeWidth={2}
+                    strokeDasharray={s.dash}
                     strokeLinejoin="round"
                     strokeLinecap="round"
                     className={s.abnormal ? "stroke-warn" : "stroke-muted/60"}

@@ -20,6 +20,9 @@ export default function Sidebar() {
         <Link href="/dashboard" className={item("/dashboard", pathname === "/dashboard")} onClick={() => selectLine(null)}>
           전체 현황
         </Link>
+        <Link href="/dashboard/lots" className={item("/dashboard/lots", pathname === "/dashboard/lots")}>
+          로트 추적
+        </Link>
       </nav>
 
       <nav className="flex flex-wrap gap-0.5 lg:flex-col lg:flex-nowrap">

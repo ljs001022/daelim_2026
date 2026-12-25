@@ -3,10 +3,13 @@
 import { refresh } from "next/cache";
 import type { Prisma } from "@/lib/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
-import { advance, type Limits, type World } from "@/lib/sim/engine";
+import { advance, emptyHistory, type Limits, limitKey, type World } from "@/lib/sim/engine";
+import { POSITIONS } from "@/lib/sim/oxide";
 import {
   MAX_ACTIVE_LOTS,
   MINUTES_PER_SECOND,
+  type Recipe,
+  RECIPE_NAMES,
   START_TIME,
   STEPS,
   stepIndexOf,
@@ -89,18 +92,27 @@ async function advanceTime(
         since: (e.statusSince ?? sim.now).getTime(),
       }))
       .filter((e) => e.step !== -1), // 시뮬레이션에 없는 단계의 설비는 쓰지 않는다
-    lots: lots.map(({ id, lotNo, step, status, defect }) => ({ id, lotNo, step, status, defect })),
+    lots: lots.map(({ id, lotNo, step, status, defect, recipe }) => ({
+      id,
+      lotNo,
+      step,
+      status,
+      defect,
+      recipe,
+    })),
     runs: runs.map((r) => ({
       id: r.id,
       lotNo: r.lotNo,
       equipmentId: r.equipmentId,
+      recipe: r.recipe,
       startedAt: r.startedAt.getTime(),
       done: r.doneMinutes,
       endedAt: null,
     })),
+    temps: await readTemps(lots),
   };
   const before = new Map(world.lots.map((l) => [l.id, { ...l }]));
-  const limits = new Map<string, Limits>(parameters.map((p) => [p.code, p]));
+  const limits = new Map<string, Limits>(parameters.map((p) => [limitKey(p.code, p.recipe), p]));
 
   const idle = elapsed > MAX_GAP;
   const ticks = Math.floor((idle ? 2_000 : elapsed) / STEP_MS);
@@ -120,6 +132,7 @@ async function advanceTime(
           data: started.map((r) => ({
             lotNo: r.lotNo,
             equipmentId: r.equipmentId,
+            recipe: r.recipe,
             startedAt: date(r.startedAt),
             endedAt: r.endedAt === null ? null : date(r.endedAt),
             doneMinutes: r.done,
@@ -143,10 +156,10 @@ async function advanceTime(
       }
 
       if (readings.length > 0) {
-        const parameterId = new Map(parameters.map((p) => [p.code, p.id]));
+        const parameterId = new Map(parameters.map((p) => [limitKey(p.code, p.recipe), p.id]));
         await tx.reading.createMany({
           data: readings.flatMap((r) => {
-            const id = parameterId.get(r.code);
+            const id = parameterId.get(r.code) ?? parameterId.get(limitKey(r.code, r.run.recipe));
             if (id === undefined) return [];
             return [
               {
@@ -156,6 +169,7 @@ async function advanceTime(
                 measuredAt: date(r.at),
                 step: r.step,
                 waferNo: r.waferNo,
+                position: r.position,
               },
             ];
           }),
@@ -163,6 +177,7 @@ async function advanceTime(
       }
 
       for (const lot of world.lots) {
+        const lastRun = world.runs.findLast((r) => r.lotNo === lot.lotNo);
         const old = before.get(lot.id)!;
         if (old.step === lot.step && old.status === lot.status && old.defect === lot.defect) continue;
         await tx.lot.update({
@@ -171,7 +186,7 @@ async function advanceTime(
             step: lot.step,
             status: lot.status,
             defect: lot.defect,
-            finishedAt: lot.status === "DONE" ? date(world.now) : null,
+            finishedAt: lot.status === "DONE" ? date(lastRun?.endedAt ?? world.now) : null,
           },
         });
       }
@@ -197,8 +212,31 @@ async function advanceTime(
   );
 }
 
-// 재료 투입: 새 로트를 첫 단계 앞에 세운다
-export async function addLot(): Promise<string | null> {
+// 확산로에 들어갔거나 두께를 재기 전인 로트의 산화 온도. 두께를 계산할 때 쓴다
+async function readTemps(lots: { lotNo: string; step: number }[]): Promise<World["temps"]> {
+  const oxidation = stepIndexOf("oxidation", "산화");
+  const lotNos = lots.filter((l) => l.step >= oxidation).map((l) => l.lotNo);
+  const temps: World["temps"] = new Map();
+  if (lotNos.length === 0) return temps;
+
+  const readings = await prisma.reading.findMany({
+    where: { step: "산화", parameter: { code: "ox_temp" }, run: { lotNo: { in: lotNos } } },
+    orderBy: [{ measuredAt: "asc" }, { id: "asc" }],
+    select: { value: true, position: true, run: { select: { lotNo: true } } },
+  });
+  for (const { value, position, run } of readings) {
+    const known = POSITIONS.find((p) => p === position);
+    if (!known) continue;
+    const history = temps.get(run.lotNo) ?? emptyHistory();
+    history[known].push(value);
+    temps.set(run.lotNo, history);
+  }
+  return temps;
+}
+
+// 재료 투입: 새 로트를 첫 단계 앞에 세운다. 산화 방식은 이때 정한다
+export async function addLot(recipe: Recipe): Promise<string | null> {
+  if (!Object.hasOwn(RECIPE_NAMES, recipe)) return "잘못된 요청이에요.";
   return act(async (sim) => {
     const [active, last] = await Promise.all([
       prisma.lot.count({ where: { status: { not: "DONE" } } }),
@@ -209,7 +247,7 @@ export async function addLot(): Promise<string | null> {
     const number = last ? Number(last.lotNo.replace("LOT-W", "")) + 1 : 1;
     const lotNo = `LOT-W${String(number).padStart(2, "0")}`;
     const saved = await commit(sim.version, { running: true }, async (tx) => {
-      await tx.lot.create({ data: { lotNo, createdAt: sim.now } });
+      await tx.lot.create({ data: { lotNo, recipe, createdAt: sim.now } });
     });
     return saved ? null : "retry";
   });
@@ -238,7 +276,8 @@ export async function breakEquipment(id: number): Promise<string | null> {
     const saved = await commit(sim.version, {}, async (tx) => {
       await tx.equipment.update({ where: { id }, data: { status: "FAULT", statusSince: sim.now } });
       await tx.fault.create({ data: { equipmentId: id, startedAt: sim.now } });
-      // 지금 이 설비 안에 있는 로트는 바로 불량이 된다
+      // 지금 이 설비 안에 있는 로트는 바로 불량이 된다. 확산로는 두께를 잰 뒤에 정한다
+      if (fault.measured) return;
       await tx.lot.updateMany({
         where: { lotNo: { in: equipment.runs.map((r) => r.lotNo) }, defect: null, status: "PROCESSING" },
         data: { defect: fault.defect },

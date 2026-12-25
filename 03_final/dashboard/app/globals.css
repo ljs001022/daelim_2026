@@ -14,6 +14,57 @@
   --color-muted: #8fa3b8;
   --color-accent: #2ec4b6;
   --color-warn: #ff9f1c;
+  /* 설비 그림에만 쓰는 색 */
+  --color-steel: #9fb3c8;
+  --color-heat: #ff5f45;
+  --color-oxide-dry: #c79a6b;
+  --color-oxide-wet: #6fbf73;
+
+  /* 설비 그림의 움직임 */
+  --animate-belt: belt 0.9s linear infinite;
+  --animate-dash: dash 0.5s linear infinite;
+  --animate-sweep: sweep 1.6s ease-in-out infinite alternate;
+  --animate-glow: glow 1.1s ease-in-out infinite alternate;
+  --animate-drip: drip 0.9s ease-in infinite;
+  --animate-rise: rise 1.8s ease-in infinite;
+  --animate-gas: gas 2.4s linear infinite;
+  --animate-smoke: smoke 1.8s ease-out infinite;
+  --animate-load: load 1.4s ease-out;
+  --animate-arrive: arrive 0.8s ease-out;
+
+  @keyframes belt {
+    from { transform: translateX(-16px); }
+  }
+  @keyframes dash {
+    to { stroke-dashoffset: -18; }
+  }
+  @keyframes sweep {
+    from { transform: translateX(calc(var(--sweep, 20px) * -1)); }
+    to { transform: translateX(var(--sweep, 20px)); }
+  }
+  @keyframes glow {
+    from { opacity: 0.55; }
+  }
+  @keyframes drip {
+    to { transform: translateY(22px); opacity: 0; }
+  }
+  @keyframes rise {
+    to { transform: translateY(-48px); opacity: 0; }
+  }
+  @keyframes gas {
+    85% { opacity: 1; }
+    to { transform: translateX(174px); opacity: 0; }
+  }
+  @keyframes smoke {
+    from { opacity: 0.6; }
+    to { transform: translateY(-22px); opacity: 0; }
+  }
+  @keyframes load {
+    from { transform: translateX(-150px); opacity: 0; }
+  }
+  @keyframes arrive {
+    from { transform: translateX(-40px); opacity: 0; }
+  }
 }
 
 body {

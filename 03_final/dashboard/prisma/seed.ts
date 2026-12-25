@@ -5,6 +5,7 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient, type Prisma } from "../lib/generated/prisma/client";
 import { PROCESSES } from "../lib/processes";
 import { START_TIME } from "../lib/sim/steps";
+import { oxidationEquipment, oxidationParameters } from "./oxidation";
 
 const prisma = new PrismaClient({
   adapter: new PrismaPg({ connectionString: process.env.DIRECT_URL }),
@@ -32,11 +33,6 @@ const waferParameters = [
   { code: "defect_count", name: "결함 수", unit: "개", kind: "RESULT", step: "검사", target: null, lower: null, upper: 50, defect: "결정 · 표면 결함", source: "SVMI 사양서 SV029: 0.12㎛ 입자 · 결정 결함 50개" },
 ] satisfies Omit<Prisma.ParameterCreateManyInput, "processId">[];
 
-async function seedWafer(tx: Prisma.TransactionClient, processId: number) {
-  await tx.equipment.createMany({ data: waferEquipment.map((e) => ({ ...e, processId })) });
-  await tx.parameter.createMany({ data: waferParameters.map((p) => ({ ...p, processId })) });
-}
-
 async function main() {
   // 하나의 트랜잭션이라 중간에 실패하면 이전 데이터가 그대로 남는다
   await prisma.$transaction(
@@ -46,11 +42,23 @@ async function main() {
       await tx.process.deleteMany(); // 연결된 설비, 항목, 작업, 측정값도 함께 지워진다
       const processes = await tx.process.createManyAndReturn({ data: PROCESSES });
       await tx.simulation.create({ data: { id: 1, now: START_TIME } });
-      await seedWafer(tx, processes.find((p) => p.slug === "wafer")!.id);
+      const id = (slug: string) => processes.find((p) => p.slug === slug)!.id;
+      await tx.equipment.createMany({
+        data: [
+          ...waferEquipment.map((e) => ({ ...e, processId: id("wafer") })),
+          ...oxidationEquipment.map((e) => ({ ...e, processId: id("oxidation") })),
+        ],
+      });
+      await tx.parameter.createMany({
+        data: [
+          ...waferParameters.map((p) => ({ ...p, processId: id("wafer") })),
+          ...oxidationParameters.map((p) => ({ ...p, processId: id("oxidation") })),
+        ],
+      });
     },
     { timeout: 60_000 },
   );
-  console.log(`공정 ${PROCESSES.length}개와 웨이퍼 제조의 설비, 기준값을 넣었습니다.`);
+  console.log(`공정 ${PROCESSES.length}개와 웨이퍼 제조, 산화의 설비와 기준값을 넣었습니다.`);
 }
 
 main()

@@ -3,14 +3,16 @@ import { notFound } from "next/navigation";
 import Notice from "@/components/Notice";
 import PageBar, { Stat } from "@/components/PageBar";
 import AlertList from "@/components/process/AlertList";
+import OxideTable from "@/components/process/OxideTable";
 import SignalBoard from "@/components/process/SignalBoard";
 import SpecTable from "@/components/process/SpecTable";
 import WaferTable from "@/components/process/WaferTable";
-import FlowStrip from "@/components/sim/FlowStrip";
+import FactoryLine from "@/components/sim/FactoryLine";
 import SimControls from "@/components/sim/SimControls";
 import { PROCESSES } from "@/lib/processes";
 import { getProcessDetail, getSimulation, type ProcessDetail } from "@/lib/queries";
 import { STEPS } from "@/lib/sim/steps";
+import { isAbnormal } from "@/lib/status";
 import { summarize } from "@/lib/wafers";
 
 export function generateStaticParams() {
@@ -69,16 +71,20 @@ async function ProcessData({ slug, title }: { slug: string; title: string }) {
         <Stat label="최근 양품률" value={summary.yieldText} />
         <Stat label="불량 웨이퍼" value={`${summary.bad} / ${summary.total}장`} warn={summary.bad > 0} />
       </PageBar>
-      {sim && <FlowStrip process={process} sim={sim} />}
+      {sim && <FactoryLine process={process} sim={sim} />}
 
       <div className="grid min-h-0 flex-1 gap-2 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="flex min-h-0 min-w-0 flex-col gap-2">
           <SignalBoard signals={toSignals(process)} />
-          <WaferTable
-            parameters={process.parameters.filter((p) => p.kind === "RESULT")}
-            wafers={summary.wafers}
-            className="shrink-0 lg:max-h-[35%]"
-          />
+          {slug === "oxidation" ? (
+            <OxideTable process={process} className="shrink-0 lg:max-h-[35%]" />
+          ) : (
+            <WaferTable
+              parameters={process.parameters.filter((p) => p.kind === "RESULT")}
+              wafers={summary.wafers}
+              className="shrink-0 lg:max-h-[35%]"
+            />
+          )}
         </div>
         <div className="flex min-h-0 min-w-0 flex-col gap-2">
           <AlertList processes={[process]} className="lg:max-h-[60%] lg:shrink-0" />
@@ -89,31 +95,51 @@ async function ProcessData({ slug, title }: { slug: string; title: string }) {
   );
 }
 
-// 사전 신호 항목마다, 로트별 측정값을 작업 시작부터 지난 시간에 맞춰 늘어놓는다
+const DASHES: Record<string, string | undefined> = { 중앙: "8 4", 출구: "2 4" };
+
+// 사전 신호 항목마다, 로트별 측정값을 그 단계를 시작한 뒤 지난 시간에 맞춰 늘어놓는다.
+// 위치마다 재는 항목(확산로 온도)은 가장 최근 로트의 위치별 값을 견준다
 function toSignals(process: ProcessDetail) {
   const order = STEPS.flatMap((s) => s.signals.map((signal) => signal.code));
   return process.parameters
     .filter((p) => p.kind === "SIGNAL")
     .sort((a, b) => order.indexOf(a.code) - order.indexOf(b.code)) // 공정 순서대로
-    .map((p) => ({
-      id: p.id,
-      title: p.name,
-      unit: p.unit,
-      step: p.step ?? "전체",
-      lower: p.lower,
-      upper: p.upper,
-      series: [...process.runs]
+    .map((p) => {
+      const runs = [...process.runs]
         .sort((a, b) => a.startedAt.getTime() - b.startedAt.getTime())
-        .flatMap((run) => {
-          const points = run.readings
-            .filter((r) => r.parameterId === p.id)
-            .map((r) => ({
-              minute: Math.round((r.measuredAt.getTime() - run.startedAt.getTime()) / 60_000),
-              value: r.value,
-            }));
-          if (points.length === 0) return [];
-          const abnormal = process.alerts.some((a) => a.runId === run.id && a.parameter.id === p.id);
-          return [{ lotNo: run.lotNo, abnormal, points }];
-        }),
-    }));
+        // 데우고 식히는 동안의 값은 판정하지 않으므로 차트에서도 뺀다
+        .map((run) => ({
+          ...run,
+          readings: run.readings.filter((r) => r.parameterId === p.id && (p.step === null || r.step === p.step)),
+        }))
+        .filter((run) => run.readings.length > 0);
+      const latest = runs.at(-1);
+      const byPosition = latest?.readings.some((r) => r.position !== null);
+      const lines = byPosition
+        ? [...new Set(latest!.readings.map((r) => r.position ?? ""))].map((position) => ({
+            name: position,
+            dash: DASHES[position],
+            readings: latest!.readings.filter((r) => r.position === position),
+          }))
+        : runs.map((run) => ({ name: run.lotNo, dash: undefined, readings: run.readings }));
+      return {
+        id: p.id,
+        title: p.name,
+        unit: p.unit,
+        step: p.step ?? "전체",
+        lower: p.lower,
+        upper: p.upper,
+        by: byPosition ? "위치" : undefined,
+        note: byPosition ? `${latest!.lotNo} 위치별 온도` : undefined,
+        series: lines.map(({ name, dash, readings }) => ({
+          lotNo: name,
+          dash,
+          abnormal: readings.some((r) => isAbnormal(p, r)),
+          points: readings.map((r) => ({
+            minute: Math.round((r.measuredAt.getTime() - readings[0].measuredAt.getTime()) / 60_000),
+            value: r.value,
+          })),
+        })),
+      };
+    });
 }

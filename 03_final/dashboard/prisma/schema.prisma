@@ -134,6 +134,7 @@ model Lot {
   lotNo      String    @unique
   step       Int       @default(0) // lib/sim/steps.ts의 STEPS 순서
   status     LotStatus @default(WAITING)
+  recipe     Recipe    @default(DRY) // 산화 방식. 투입할 때 고른다
   defect     String? // 고장 난 설비를 지나며 생긴 불량
   createdAt  DateTime // 가상 시간
   finishedAt DateTime?

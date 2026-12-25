@@ -1,3 +1,4 @@
+import LotLink from "@/components/lot/LotLink";
 import Panel from "@/components/Panel";
 import type { ProcessDetail } from "@/lib/queries";
 
@@ -18,7 +19,9 @@ export default function LotMatrix({ process, className }: LotMatrixProps) {
     <Panel title={`${process.order}. ${process.name} 로트 진행`} note="최근 로트부터" className={className}>
       {lots.length === 0 && (
         <p className="px-3 py-2 text-xs text-muted">
-          아직 투입한 재료가 없어요. 위의 “재료 투입”을 눌러 시작하세요.
+          {process.order === 1
+            ? "아직 투입한 재료가 없어요. 위의 “건식 투입”이나 “습식 투입”을 눌러 시작하세요."
+            : "아직 이 공정에 들어온 로트가 없어요."}
         </p>
       )}
       <table className="w-full whitespace-nowrap text-center text-xs">
@@ -35,7 +38,9 @@ export default function LotMatrix({ process, className }: LotMatrixProps) {
         <tbody>
           {lots.map((lotNo) => (
             <tr key={lotNo} className="border-t border-line">
-              <th className="px-3 py-1.5 text-left">{lotNo}</th>
+              <th className="px-3 py-1.5 text-left">
+                <LotLink lotNo={lotNo} />
+              </th>
               {steps.map((step) => {
                 const run = process.runs.find((r) => r.lotNo === lotNo && r.equipment.step === step);
                 if (!run) {

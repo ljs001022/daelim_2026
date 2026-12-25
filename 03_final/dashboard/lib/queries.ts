@@ -1,8 +1,21 @@
 import { connection } from "next/server";
+import type { Parameter, Reading } from "@/lib/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
+import { uniformity } from "@/lib/sim/oxide";
+import { STEPS } from "@/lib/sim/steps";
 import { excess, isAbnormal } from "@/lib/status";
 
 const RECENT_LOTS = 8; // 화면에는 최근 로트만 보여 준다
+
+// 균일도는 저장하지 않고, 작업 하나의 웨이퍼별 산화막 두께에서 계산해 측정값처럼 다룬다
+function uniformityOf(readings: Reading[], parameters: Parameter[]): Reading[] {
+  const uniform = parameters.find((p) => p.code === "ox_uniformity");
+  const thickness = new Set(parameters.filter((p) => p.code === "ox_thickness").map((p) => p.id));
+  const measured = readings.filter((r) => thickness.has(r.parameterId));
+  const value = uniformity(measured.map((r) => r.value));
+  if (!uniform || value === null) return [];
+  return [{ ...measured[0], id: -measured[0].id, parameterId: uniform.id, value, waferNo: null, position: null }];
+}
 
 // 공정 하나의 설비, 기준, 작업, 측정값을 읽고 이상 목록을 만든다.
 // DB가 멀리 있어서 서로 기다릴 필요가 없는 조회는 동시에 보낸다
@@ -35,7 +48,8 @@ export async function getProcessDetail(slug: string) {
   const runs = runRows.flatMap((run) => {
     const equipment = equipmentById.get(run.equipmentId);
     if (!equipment) return [];
-    return [{ ...run, equipment, readings: readings.filter((r) => r.runId === run.id) }];
+    const own = readings.filter((r) => r.runId === run.id);
+    return [{ ...run, equipment, readings: [...own, ...uniformityOf(own, parameters)] }];
   });
   const equipment = equipmentRows.map((e) => ({
     ...e,
@@ -84,6 +98,116 @@ export async function getSimulation() {
 }
 
 export type SimulationDetail = NonNullable<Awaited<ReturnType<typeof getSimulation>>>;
+
+// 로트 하나의 이력: 투입부터 지금까지 거친 설비, 측정값, 그동안의 고장
+export async function getLotTrace(lotNo: string) {
+  await connection();
+  const [lot, runs, readings, faults, parameters, processes, sim] = await Promise.all([
+    prisma.lot.findUnique({ where: { lotNo } }),
+    prisma.run.findMany({
+      where: { lotNo },
+      orderBy: { startedAt: "asc" },
+      include: { equipment: { include: { process: { select: { slug: true } } } } },
+    }),
+    prisma.reading.findMany({ where: { run: { lotNo } }, orderBy: [{ measuredAt: "asc" }, { id: "asc" }] }),
+    prisma.fault.findMany({
+      where: { equipment: { runs: { some: { lotNo } } } },
+      orderBy: { startedAt: "asc" },
+    }),
+    prisma.parameter.findMany({ orderBy: { id: "asc" } }),
+    prisma.process.findMany({ select: { slug: true, name: true } }),
+    prisma.simulation.findUnique({ where: { id: 1 } }),
+  ]);
+  if (!lot) return null;
+  const now = sim?.now ?? new Date();
+  const minutesBetween = (from: Date, to: Date) => Math.max(0, (to.getTime() - from.getTime()) / 60_000);
+  const signals = parameters.filter((p) => p.kind === "SIGNAL");
+
+  let arrivedAt = lot.createdAt; // 이 단계에 도착한 시각
+  const steps = STEPS.map((step, index) => {
+    const base = {
+      name: step.name,
+      processName: processes.find((p) => p.slug === step.process)?.name ?? step.process,
+      waiting: lot.status === "WAITING" && lot.step === index,
+    };
+    const run = runs.find((r) => r.equipment.step === step.name && r.equipment.process.slug === step.process);
+    if (!run) return { ...base, run: null };
+
+    const own = readings.filter((r) => r.runId === run.id);
+    const waited = minutesBetween(arrivedAt, run.startedAt);
+    const end = run.endedAt ?? now;
+    arrivedAt = end;
+    return {
+      ...base,
+      run: {
+        equipment: run.equipment.name,
+        startedAt: run.startedAt,
+        endedAt: run.endedAt,
+        waited,
+        minutes: minutesBetween(run.startedAt, end),
+        inspected: new Set(own.flatMap((r) => r.waferNo ?? [])).size,
+        // 이 로트가 설비 안에 있는 동안 이어진 고장
+        faults: faults.filter(
+          (f) => f.equipmentId === run.equipmentId && f.startedAt < end && (!f.repairedAt || f.repairedAt > run.startedAt),
+        ),
+        signals: signals.flatMap((p) => {
+          const judged = own.filter((r) => r.parameterId === p.id && (p.step === null || p.step === r.step));
+          if (judged.length === 0) return [];
+          const values = judged.map((r) => r.value);
+          return [
+            {
+              id: p.id,
+              name: p.name,
+              unit: p.unit,
+              lower: p.lower,
+              upper: p.upper,
+              min: Math.min(...values),
+              max: Math.max(...values),
+              count: judged.length,
+              abnormal: judged.filter((r) => isAbnormal(p, r)).length,
+            },
+          ];
+        }),
+      },
+    };
+  });
+
+  // 불량 이름으로 원인 단계를 찾고, 없으면 처음으로 신호가 벗어난 단계로 본다
+  const causeStep =
+    lot.defect === null
+      ? null
+      : (STEPS.find((s) => s.fault?.defect === lot.defect)?.name ??
+        steps.find((s) => s.run?.signals.some((m) => m.abnormal > 0))?.name ??
+        null);
+
+  const measured = runs.flatMap((run) => {
+    const own = readings.filter((r) => r.runId === run.id);
+    return [...own, ...uniformityOf(own, parameters)];
+  });
+  const results = parameters.filter(
+    (p) => p.kind === "RESULT" && measured.some((r) => r.parameterId === p.id),
+  );
+  const numbers = [...new Set(measured.flatMap((r) => r.waferNo ?? []))].sort((a, b) => a - b);
+  const wafers = numbers.map((no) => {
+    // 균일도는 로트 전체의 값이라 모든 웨이퍼에 같은 값을 적는다
+    const cells = results.map((p) => {
+      const reading = measured.find((r) => r.parameterId === p.id && (r.waferNo === no || r.waferNo === null));
+      return reading ? { value: reading.value, abnormal: isAbnormal(p, reading) } : null;
+    });
+    return { no, cells, bad: cells.some((c) => c?.abnormal) };
+  });
+
+  return {
+    lot,
+    steps,
+    causeStep,
+    cause: steps.find((s) => s.name === causeStep)?.run?.equipment ?? null,
+    results,
+    wafers,
+  };
+}
+
+export type LotTrace = NonNullable<Awaited<ReturnType<typeof getLotTrace>>>;
 
 // 설비 관리 화면: 공정 1~6의 설비와 설비마다 가장 최근 작업의 상태
 export async function getEquipmentByProcess() {

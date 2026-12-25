@@ -36,7 +36,7 @@ export default function SignalBoard({ signals }: { signals: Signal[] }) {
                   <span className="text-xs font-normal text-muted"> {s.unit}</span>
                 </strong>
                 <span className={`block truncate text-xs ${bad.length > 0 ? "font-bold text-warn" : "text-muted"}`}>
-                  {bad.length > 0 ? `⚠ 이상 로트 ${bad.length}개` : `정상 ${rangeText(s, "")}`}
+                  {bad.length > 0 ? `⚠ 이상 ${s.by ?? "로트"} ${bad.length}개` : `정상 ${rangeText(s, "")}`}
                 </span>
               </span>
               <Sparkline signal={s} />

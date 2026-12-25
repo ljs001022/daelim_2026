@@ -4,6 +4,7 @@ import PageBar, { Stat } from "@/components/PageBar";
 import Panel from "@/components/Panel";
 import DeleteButton from "@/components/equipment/DeleteButton";
 import EquipmentForm from "@/components/equipment/EquipmentForm";
+import LotLink from "@/components/lot/LotLink";
 import EquipmentActions from "@/components/sim/EquipmentActions";
 import { formatTime } from "@/lib/format";
 import { getEquipmentByProcess, getRecentFaults } from "@/lib/queries";
@@ -84,7 +85,7 @@ async function EquipmentContent() {
                       )}
                       <td className="py-1.5 pr-3 text-muted">{e.step}</td>
                       <td className="pr-3 font-bold">{e.name}</td>
-                      <td className="pr-3">{e.lotNo ?? "-"}</td>
+                      <td className="pr-3">{e.lotNo ? <LotLink lotNo={e.lotNo} /> : "-"}</td>
                       <td className={`pr-3 font-bold ${bad ? "text-warn" : e.running ? "text-accent" : "text-muted"}`}>
                         {state}
                       </td>

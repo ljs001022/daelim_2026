@@ -1,3 +1,4 @@
+import LotLink from "@/components/lot/LotLink";
 import Panel from "@/components/Panel";
 import EquipmentActions from "@/components/sim/EquipmentActions";
 import { formatTime } from "@/lib/format";
@@ -47,7 +48,9 @@ export default function AlertList({ processes, className }: AlertListProps) {
         {alerts.map((a) => (
           <li key={`${a.runId}-${a.parameter.id}`} className="px-3 py-1.5">
             <p className="flex items-baseline gap-2 text-sm">
-              <strong>{a.lotNo}</strong>
+              <strong>
+                <LotLink lotNo={a.lotNo} />
+              </strong>
               <span>{a.parameter.name}</span>
               <strong className="ml-auto text-warn">
                 {a.worst}

@@ -1,3 +1,4 @@
+import LotLink from "@/components/lot/LotLink";
 import Panel from "@/components/Panel";
 import type { ProcessDetail } from "@/lib/queries";
 import { rangeText } from "@/lib/status";
@@ -51,7 +52,9 @@ export default function WaferTable({ parameters, wafers, className }: WaferTable
               const bad = rows.filter((w) => w.abnormal).length;
               return (
                 <tr key={lotNo} className="border-t border-line">
-                  <th className="px-3 py-1.5 text-left">{lotNo}</th>
+                  <th className="px-3 py-1.5 text-left">
+                    <LotLink lotNo={lotNo} />
+                  </th>
                   {parameters.flatMap((p) =>
                     numbers.map((n, i) => {
                       const cell = rows

@@ -36,6 +36,15 @@ export function groupByWafer(process: ProcessDetail): WaferResult[] {
       wafers.set(key, wafer);
     }
   }
+  // 균일도처럼 로트 전체를 보는 항목이 벗어나면 그 로트의 웨이퍼가 모두 불량이다
+  for (const run of runs) {
+    const lotBad = run.readings.some((r) => {
+      const parameter = results.get(r.parameterId);
+      return parameter && r.waferNo === null && isAbnormal(parameter, r);
+    });
+    if (!lotBad) continue;
+    for (const wafer of wafers.values()) if (wafer.key.startsWith(`${run.id}-`)) wafer.abnormal = true;
+  }
   return [...wafers.values()];
 }
 

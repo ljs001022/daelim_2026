@@ -1,0 +1,377 @@
+import type { ReactNode } from "react";
+import type { Recipe } from "@/lib/sim/steps";
+
+export type MachineProps = {
+  id: number; // 설비 번호. 그림 안의 clipPath 이름이 겹치지 않게 한다
+  step: string;
+  active: boolean; // 로트가 들어 있는지
+  progress: number; // 0~1
+  status: "NORMAL" | "FAULT" | "REPAIR";
+  phase: "heat" | "main" | "cool";
+  recipe: Recipe | null;
+  lotCount: number;
+  temps: { position: string; value: number }[]; // 확산로의 위치별 최근 온도
+};
+
+// 서버가 1.5초쯤마다 새 진행률을 보내므로, 그 사이를 이어서 움직인다
+const GLIDE = "transition-transform duration-[1600ms] ease-linear";
+const SPIN = "animate-spin origin-center [transform-box:fill-box]";
+
+const ART: Record<string, (props: MachineProps) => ReactNode> = {
+  "잉곳 성장": Grower,
+  절단: WireSaw,
+  연마: Polisher,
+  세정: Cleaner,
+  검사: Inspector,
+  산화: Furnace,
+  "두께 측정": Gauge,
+};
+
+// 설비 한 대의 단면 그림. 하는 일마다 다르게 움직인다
+export default function Machine(props: MachineProps) {
+  const Art = ART[props.step] ?? Generic;
+  const { status } = props;
+  return (
+    <svg viewBox="0 0 200 100" className="h-full w-full overflow-visible" aria-hidden>
+      <Art {...props} />
+      {/* 경광등 */}
+      <g transform="translate(188 8)">
+        {status === "FAULT" && <circle r={6} className="origin-center animate-ping fill-warn [transform-box:fill-box]" />}
+        <circle
+          r={4}
+          className={status === "FAULT" ? "fill-warn" : status === "NORMAL" && props.active ? "fill-accent" : "fill-line"}
+        />
+      </g>
+      {status === "FAULT" &&
+        [0, 1, 2].map((i) => (
+          <circle
+            key={i}
+            cx={92 + i * 9}
+            cy={24}
+            r={5 + i}
+            className="animate-smoke fill-muted"
+            style={{ animationDelay: `${i * 0.6}s` }}
+          />
+        ))}
+      {status === "REPAIR" && (
+        <text x={100} y={58} textAnchor="middle" className="text-3xl">
+          🔧
+        </text>
+      )}
+    </svg>
+  );
+}
+
+// 녹은 실리콘에서 결정을 천천히 끌어올린다
+function Grower({ id, active, progress }: MachineProps) {
+  return (
+    <>
+      <clipPath id={`grow-${id}`}>
+        <rect x={62} y={4} width={76} height={68} />
+      </clipPath>
+      <rect x={56} y={2} width={88} height={94} rx={10} className="fill-background stroke-line" strokeWidth={2} />
+      <g clipPath={`url(#grow-${id})`}>
+        <line x1={100} x2={100} y1={4} y2={72} className="stroke-muted" />
+        {active && (
+          <g className={GLIDE} style={{ transform: `translateY(${(1 - progress) * 54}px)` }}>
+            <path d="M100 12 L114 22 V90 H86 V22 Z" className="fill-steel" />
+            <rect x={98} y={22} width={4} height={68} className="animate-sweep fill-foreground/50 [--sweep:10px]" />
+          </g>
+        )}
+      </g>
+      <path d="M68 68 H132 V80 Q132 92 118 92 H82 Q68 92 68 80 Z" className="fill-line" />
+      <path
+        d="M72 72 H128 V79 Q128 88 117 88 H83 Q72 88 72 79 Z"
+        className={active ? "animate-glow fill-heat" : "fill-muted/30"}
+      />
+      {[72, 80, 88].map((y) => (
+        <g key={y} className={active ? "animate-glow fill-heat" : "fill-line"}>
+          <circle cx={62} cy={y} r={2.5} />
+          <circle cx={138} cy={y} r={2.5} />
+        </g>
+      ))}
+    </>
+  );
+}
+
+// 달리는 와이어 사이로 잉곳이 내려오며 얇게 잘린다
+function WireSaw({ id, active, progress }: MachineProps) {
+  const move = { transform: `translateY(${progress * 34}px)` };
+  return (
+    <>
+      <clipPath id={`above-${id}`}>
+        <rect x={50} y={0} width={100} height={52} />
+      </clipPath>
+      <clipPath id={`below-${id}`}>
+        <rect x={50} y={52} width={100} height={48} />
+      </clipPath>
+      {active && (
+        <>
+          <g clipPath={`url(#above-${id})`}>
+            <g className={GLIDE} style={move}>
+              <rect x={95} y={-30} width={10} height={48} className="fill-line" />
+              <rect x={62} y={17} width={76} height={34} rx={3} className="fill-steel" />
+            </g>
+          </g>
+          <g clipPath={`url(#below-${id})`}>
+            <g className={GLIDE} style={move}>
+              {Array.from({ length: 13 }, (_, i) => (
+                <rect key={i} x={62 + i * 6} y={17} width={4} height={34} className="fill-steel" />
+              ))}
+            </g>
+          </g>
+        </>
+      )}
+      {[50, 54].map((y) => (
+        <line
+          key={y}
+          x1={36}
+          x2={164}
+          y1={y}
+          y2={y}
+          strokeDasharray="6 3"
+          className={active ? "animate-dash stroke-foreground" : "stroke-muted"}
+        />
+      ))}
+      {[36, 164].map((x) => (
+        <g key={x}>
+          <circle cx={x} cy={64} r={14} className="fill-line stroke-muted" />
+          <circle cx={x} cy={64} r={9} strokeDasharray="7 7" fill="none" strokeWidth={3} className={`stroke-muted ${active ? SPIN : ""}`} />
+        </g>
+      ))}
+      <path d="M44 90 H156" strokeWidth={5} strokeLinecap="round" className="stroke-line" />
+      {active && <Drops xs={[78, 100, 122]} y={56} className="fill-accent" />}
+    </>
+  );
+}
+
+// 도는 정반 위에서 연마 헤드가 좌우로 움직인다
+function Polisher({ active, progress }: MachineProps) {
+  return (
+    <>
+      <path d="M88 82 H112 V97 H88 Z" className="fill-line" />
+      <ellipse cx={100} cy={76} rx={74} ry={16} className="fill-line" />
+      <ellipse cx={100} cy={71} rx={74} ry={16} className="fill-background stroke-muted" />
+      {[60, 42, 24].map((rx) => (
+        <ellipse
+          key={rx}
+          cx={100}
+          cy={71}
+          rx={rx}
+          ry={rx * 0.21}
+          fill="none"
+          strokeDasharray="12 8"
+          className={active ? "animate-dash stroke-muted" : "stroke-line"}
+        />
+      ))}
+      <g className={active ? "animate-sweep [--sweep:26px]" : ""}>
+        <rect x={96} y={4} width={8} height={42} className="fill-muted" />
+        <rect x={76} y={44} width={48} height={14} rx={3} className="fill-line stroke-muted" />
+        {active && (
+          <>
+            <ellipse cx={100} cy={64} rx={25} ry={5} className="fill-steel" />
+            {/* 연마할수록 표면이 밝아진다 */}
+            <ellipse
+              cx={100}
+              cy={64}
+              rx={25}
+              ry={5}
+              className="fill-foreground transition-opacity duration-[1600ms]"
+              style={{ opacity: progress }}
+            />
+          </>
+        )}
+      </g>
+      <path d="M22 18 H40 V34" fill="none" strokeWidth={5} className="stroke-line" />
+      {active && <Drops xs={[40]} y={38} className="fill-accent" />}
+    </>
+  );
+}
+
+// 물에 담근 웨이퍼에서 입자가 떨어져 나간다
+function Cleaner({ active, progress }: MachineProps) {
+  return (
+    <>
+      {active &&
+        [70, 85, 100, 115, 130].map((x, i) => (
+          <g key={x}>
+            <ellipse cx={x} cy={58} rx={5} ry={26} className="fill-steel" />
+            <g className="fill-background transition-opacity duration-[1600ms]" style={{ opacity: 1 - progress }}>
+              <circle cx={x - 1} cy={46 + i * 3} r={1.6} />
+              <circle cx={x + 1} cy={68 - i * 2} r={1.6} />
+            </g>
+          </g>
+        ))}
+      <rect x={36} y={34} width={128} height={56} className={active ? "fill-accent/25" : "fill-accent/10"} />
+      <line x1={36} x2={164} y1={34} y2={34} strokeDasharray="10 5" strokeWidth={2} className={`stroke-accent ${active ? "animate-dash" : ""}`} />
+      <path d="M32 24 V94 H168 V24" fill="none" strokeWidth={4} strokeLinejoin="round" className="stroke-line" />
+      {active &&
+        [48, 62, 78, 93, 108, 122, 138, 152].map((x, i) => (
+          <circle
+            key={x}
+            cx={x}
+            cy={86}
+            r={1.5 + (i % 3)}
+            className="animate-rise fill-foreground/60"
+            style={{ animationDelay: `${(i * 0.37) % 1.8}s` }}
+          />
+        ))}
+      <path d="M14 10 H48 V22" fill="none" strokeWidth={5} className="stroke-line" />
+      {active && <Drops xs={[48]} y={24} className="fill-accent" />}
+    </>
+  );
+}
+
+// 레이저가 웨이퍼를 훑고, 끝난 장마다 아래 칸이 켜진다
+function Inspector({ active, progress }: MachineProps) {
+  return (
+    <>
+      <rect x={82} y={2} width={36} height={16} rx={3} className="fill-line stroke-muted" />
+      <rect x={92} y={18} width={16} height={6} className="fill-muted" />
+      <ellipse cx={100} cy={68} rx={62} ry={14} className="fill-line" />
+      {active && (
+        <>
+          <ellipse cx={100} cy={64} rx={56} ry={12} className="fill-steel" />
+          {[-28, -14, 0, 14, 28].map((dx) => (
+            <line key={dx} x1={100 + dx * 1.2} x2={100 + dx * 1.2} y1={54} y2={74} className="stroke-background/40" />
+          ))}
+          <line x1={46} x2={154} y1={64} y2={64} className="stroke-background/40" />
+          <path d="M100 24 L94 72 H106 Z" className="animate-sweep fill-accent/60 [--sweep:44px]" />
+        </>
+      )}
+      <WaferDots active={active} progress={progress} />
+    </>
+  );
+}
+
+// 보트에 실린 웨이퍼가 뜨거운 관에 들어가고, 산소가 흐르며 막이 자란다
+function Furnace({ active, progress, status, phase, recipe, lotCount, temps }: MachineProps) {
+  const oxidizing = active && phase === "main";
+  const hot = active && phase !== "cool";
+  const film = recipe === "WET" ? "fill-oxide-wet" : "fill-oxide-dry";
+  // 산화 구간에서만 막이 자란다. 데울 때 0, 식힐 때 1
+  const grown = phase === "heat" ? 0 : phase === "cool" ? 1 : progress;
+  return (
+    <>
+      <rect x={44} y={30} width={146} height={44} rx={8} className="fill-background stroke-muted" strokeWidth={2} />
+      <rect
+        x={46}
+        y={32}
+        width={142}
+        height={40}
+        rx={7}
+        className="fill-heat transition-opacity duration-[1600ms]"
+        style={{ opacity: oxidizing ? 0.35 : hot ? 0.2 : active ? 0.1 : 0 }}
+      />
+      {/* 전기로 코일. 고장 나면 입구 쪽이 꺼진다 */}
+      {Array.from({ length: 12 }, (_, i) => {
+        const lit = hot && !(status === "FAULT" && i < 4);
+        return (
+          <g key={i} className={lit ? "animate-glow fill-heat" : "fill-line"}>
+            <circle cx={54 + i * 11.5} cy={24} r={4} />
+            <circle cx={54 + i * 11.5} cy={80} r={4} />
+          </g>
+        );
+      })}
+      {active && (
+        <g className="animate-load">
+          <rect x={54} y={66} width={128} height={3} className="fill-muted" />
+          {Array.from({ length: lotCount * 5 }, (_, i) => {
+            const x = 60 + (i + 0.5) * (116 / (lotCount * 5)) - 1.5;
+            return (
+              <g key={i}>
+                <rect x={x} y={40} width={3} height={26} className="fill-steel" />
+                <rect
+                  x={x}
+                  y={40}
+                  width={3}
+                  height={26}
+                  className={`${film} transition-opacity duration-[1600ms]`}
+                  style={{ opacity: grown }}
+                />
+              </g>
+            );
+          })}
+        </g>
+      )}
+      <path d="M2 52 H42" strokeWidth={5} className="stroke-line" />
+      {oxidizing &&
+        [0, 1, 2, 3, 4, 5].map((i) => (
+          <circle
+            key={i}
+            cx={10}
+            cy={44 + ((i * 7) % 20)}
+            r={2}
+            className="animate-gas fill-foreground"
+            style={{ animationDelay: `${i * 0.4}s` }}
+          />
+        ))}
+      <text x={2} y={44} className="fill-muted text-[9px]">
+        {recipe === "WET" ? "H₂O" : "O₂"}
+      </text>
+      {temps.map((t, i) => (
+        <text key={t.position} x={62 + i * 55} y={96} textAnchor="middle" className="fill-foreground text-[8px] tabular-nums">
+          <tspan className="fill-muted">{t.position} </tspan>
+          {Math.round(t.value)}℃
+        </text>
+      ))}
+    </>
+  );
+}
+
+// 빛을 비스듬히 쏘고 반사된 빛으로 막 두께를 잰다
+function Gauge({ active, progress }: MachineProps) {
+  return (
+    <>
+      <rect x={18} y={6} width={34} height={16} rx={3} transform="rotate(35 35 14)" className="fill-line stroke-muted" />
+      <rect x={148} y={6} width={34} height={16} rx={3} transform="rotate(-35 165 14)" className="fill-line stroke-muted" />
+      <ellipse cx={100} cy={70} rx={62} ry={13} className="fill-line" />
+      {active && (
+        <>
+          <ellipse cx={100} cy={66} rx={56} ry={11} className="fill-steel" />
+          <ellipse cx={100} cy={65} rx={56} ry={11} className="fill-accent/30" />
+          <g className="animate-sweep [--sweep:16px]">
+            <polyline
+              points="46,22 100,65 154,22"
+              fill="none"
+              strokeWidth={2}
+              strokeDasharray="6 3"
+              className="animate-dash stroke-accent"
+            />
+            <circle cx={100} cy={65} r={4} className="animate-glow fill-foreground" />
+          </g>
+        </>
+      )}
+      <WaferDots active={active} progress={progress} />
+    </>
+  );
+}
+
+// 그림이 없는 단계 (직접 등록한 설비)
+function Generic({ active }: MachineProps) {
+  return (
+    <>
+      <rect x={50} y={16} width={100} height={74} rx={6} className="fill-background stroke-line" strokeWidth={2} />
+      <circle cx={100} cy={53} r={20} fill="none" strokeWidth={8} strokeDasharray="12 9" className={`stroke-muted ${active ? SPIN : ""}`} />
+    </>
+  );
+}
+
+function Drops({ xs, y, className }: { xs: number[]; y: number; className: string }) {
+  return xs.map((x, i) => (
+    <circle key={x} cx={x} cy={y} r={2} className={`animate-drip ${className}`} style={{ animationDelay: `${i * 0.3}s` }} />
+  ));
+}
+
+// 웨이퍼 5장 중 몇 장을 쟀는지
+function WaferDots({ active, progress }: { active: boolean; progress: number }) {
+  return [1, 2, 3, 4, 5].map((n) => (
+    <circle
+      key={n}
+      cx={64 + n * 12}
+      cy={92}
+      r={3.5}
+      className={`transition-colors duration-500 ${active && progress * 5 >= n - 0.5 ? "fill-accent" : "fill-line"}`}
+    />
+  ));
+}
