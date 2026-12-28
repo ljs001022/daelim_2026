@@ -45,6 +45,7 @@ export default function ActionButton({ action, children, label, tone = "plain", 
         <button
           disabled={pending}
           aria-label={label}
+          title={label}
           onClick={() => (confirm ? setAsking(true) : run())}
           className={`${style} ${tones[tone]}`}
         >

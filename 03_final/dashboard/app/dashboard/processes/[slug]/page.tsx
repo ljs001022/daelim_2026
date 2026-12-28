@@ -71,7 +71,7 @@ async function ProcessData({ slug, title }: { slug: string; title: string }) {
         <Stat label="최근 양품률" value={summary.yieldText} />
         <Stat label="불량 웨이퍼" value={`${summary.bad} / ${summary.total}장`} warn={summary.bad > 0} />
       </PageBar>
-      {sim && <FactoryLine process={process} sim={sim} />}
+      {sim && <FactoryLine processes={[process]} sim={sim} />}
 
       <div className="grid min-h-0 flex-1 gap-2 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="flex min-h-0 min-w-0 flex-col gap-2">
@@ -87,8 +87,8 @@ async function ProcessData({ slug, title }: { slug: string; title: string }) {
           )}
         </div>
         <div className="flex min-h-0 min-w-0 flex-col gap-2">
-          <AlertList processes={[process]} className="lg:max-h-[60%] lg:shrink-0" />
-          <SpecTable parameters={process.parameters} className="lg:flex-1" />
+          <AlertList processes={[process]} className="lg:flex-1" />
+          <SpecTable parameters={process.parameters} />
         </div>
       </div>
     </>

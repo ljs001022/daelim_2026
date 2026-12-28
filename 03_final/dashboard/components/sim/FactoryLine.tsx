@@ -3,56 +3,93 @@ import { lotHref } from "@/components/lot/LotLink";
 import EquipmentActions from "@/components/sim/EquipmentActions";
 import Machine from "@/components/sim/Machine";
 import type { ProcessDetail, SimulationDetail } from "@/lib/queries";
+import { PROCESSES } from "@/lib/processes";
 import { outcome, phaseAt, RECIPE_NAMES, type Step, STEPS, totalMinutes } from "@/lib/sim/steps";
 
-type FactoryLineProps = { process: ProcessDetail; sim: SimulationDetail };
+type FactoryLineProps = { processes: ProcessDetail[]; sim: SimulationDetail };
 type Lot = SimulationDetail["lots"][number];
 
 // 로트 상자의 자리를 계산하려고 크기를 정해 둔다 (px). 설비 한 줄의 높이는 창 높이에 맞춘다
 const HEAD = 24;
+const COLUMN = "6.5rem"; // 단계 한 칸의 최소 폭
 const ROW = "clamp(160px, 23vh, 226px)";
 const EXIT = 84;
 const BOX = 36;
 const VISIBLE_WAITING = 4; // 더 많으면 겹쳐 두고 숫자로 보여 준다
 const RECENT_GONE = 6; // 막 끝난 로트는 사라지는 움직임을 위해 잠시 남긴다
 
-// 공정 하나의 생산 라인. 설비가 돌아가고, 로트 상자가 컨베이어를 타고 다음 설비로 옮겨 간다
-export default function FactoryLine({ process, sim }: FactoryLineProps) {
-  const columns = STEPS.flatMap((step, index) =>
-    step.process === process.slug
-      ? [{ step, index, machines: process.equipment.filter((e) => e.step === step.name) }]
-      : [],
-  );
+// 생산 라인. 설비가 돌아가고, 로트 상자가 컨베이어를 타고 다음 설비로 옮겨 간다.
+// 공정을 여러 개 넘기면 한 줄로 이어서, 다음 공정으로 넘어가는 모습까지 보여 준다
+export default function FactoryLine({ processes, sim }: FactoryLineProps) {
+  const columns = STEPS.flatMap((step, index) => {
+    const process = processes.find((p) => p.slug === step.process);
+    if (!process) return [];
+    return [{ step, index, process, machines: process.equipment.filter((e) => e.step === step.name) }];
+  });
   if (columns.length === 0) return null;
 
   const rows = Math.max(1, ...columns.map((c) => c.machines.length));
   const lots = new Map(sim.lots.map((l) => [l.lotNo, l]));
   const moving = sim.lots.some((l) => l.status !== "DONE");
-  const results = sim.lots.map((l) => outcome(l, process.slug));
   const paused = !sim.running;
+  const joined = processes.length > 1;
+  const top = joined ? HEAD * 2 : HEAD; // 이어 붙인 라인은 공정 이름을 한 줄 더 쓴다
+
+  // 공정 하나만 볼 때는 그 공정의 결과를, 이어서 볼 때는 최종 결과를 센다
+  const results = sim.lots.map((l) => {
+    if (!joined) return outcome(l, processes[0].slug);
+    if (l.status !== "DONE") return null;
+    return l.defect === null ? "GOOD" : "BAD";
+  });
+  const next = PROCESSES.find((p) => p.ready && p.order === processes.at(-1)!.order + 1);
 
   return (
     <section
-      aria-label={`${process.name} 라인`}
+      aria-label={`${processes.map((p) => p.name).join(", ")} 라인`}
       className={`shrink-0 overflow-x-auto overflow-y-hidden rounded border border-line bg-panel text-xs motion-reduce:[&_*]:animate-none ${paused ? "[&_*]:[animation-play-state:paused]" : ""}`}
     >
       <div
         className="relative grid"
         style={{
-          gridTemplateColumns: `repeat(${columns.length}, minmax(9.5rem, 1fr)) ${EXIT}px`,
-          minWidth: `calc(${columns.length} * 9.5rem + ${EXIT}px)`,
-          height: `calc(${HEAD}px + ${rows} * ${ROW})`,
+          gridTemplateColumns: `repeat(${columns.length}, minmax(${COLUMN}, 1fr)) ${EXIT}px`,
+          minWidth: `calc(${columns.length} * ${COLUMN} + ${EXIT}px)`,
+          gridTemplateRows: joined ? `${HEAD}px 1fr` : undefined,
+          height: `calc(${top}px + ${rows} * ${ROW})`,
         }}
       >
-        {columns.map(({ step, index, machines }, c) => {
+        {joined &&
+          processes.map((p, i) => (
+            <strong
+              key={p.id}
+              className={`flex items-center border-b border-line px-2 text-sm ${i > 0 ? "border-l" : ""}`}
+              style={{ gridColumn: `span ${columns.filter((c) => c.process === p).length}` }}
+            >
+              {p.order}. {p.name}
+            </strong>
+          ))}
+        {joined && <span className="border-b border-l border-line" />}
+        {columns.map(({ step, index, process, machines }, c) => {
           const waiting = sim.lots.filter((l) => l.status === "WAITING" && l.step === index);
+          // 검사에서 불량이 나와 다음 단계로 가지 못한 로트
+          const scrapped = step.inspect
+            ? sim.lots.filter((l) => l.status === "DONE" && l.defect !== null && l.step === index)
+            : [];
+          const first = c === 0 || columns[c - 1].process !== process;
           return (
-            <div key={step.name}>
+            <div key={`${process.slug}-${step.name}`} className={first && c > 0 ? "border-l border-line" : ""}>
               <p className="flex items-center justify-between gap-2 px-2 text-muted" style={{ height: HEAD }}>
                 <span className="whitespace-nowrap">
-                  {c === 0 && <strong className="mr-2 text-sm text-foreground">{process.name}</strong>}
-                  {c + 1}. {step.name} ▸
+                  {step.name}
+                  {scrapped.length === 0 && " ▸"}
                 </span>
+                {scrapped.length > 0 && (
+                  <strong
+                    className="ml-auto whitespace-nowrap text-warn"
+                    title={`폐기되어 다음 단계로 가지 않음: ${scrapped.map((l) => l.lotNo).join(", ")}`}
+                  >
+                    폐기 {scrapped.length}
+                  </strong>
+                )}
                 {waiting.length > 0 && (
                   <span className="truncate" title={waiting.map((l) => l.lotNo).join(", ")}>
                     대기 {waiting.length}
@@ -71,14 +108,14 @@ export default function FactoryLine({ process, sim }: FactoryLineProps) {
           );
         })}
         <div className="flex flex-col justify-center gap-1 border-l border-line px-2">
-          <p className="text-muted">완료</p>
+          <p className="text-muted">{!joined && next ? `${next.name}로 ▸` : "완료"}</p>
           <p className="font-bold text-accent">양품 {results.filter((r) => r === "GOOD").length}</p>
           <p className={`font-bold ${results.includes("BAD") ? "text-warn" : "text-muted"}`}>
             불량 {results.filter((r) => r === "BAD").length}
           </p>
         </div>
 
-        {placeLots(columns, sim.lots).map(({ lot, left, top, gone }) => (
+        {placeLots(columns, sim.lots, top).map(({ lot, left, top, gone }) => (
           <LotBox key={lot.lotNo} lot={lot} left={left} top={top} gone={gone} />
         ))}
       </div>
@@ -87,16 +124,17 @@ export default function FactoryLine({ process, sim }: FactoryLineProps) {
 }
 
 type Column = {
+  process: ProcessDetail;
   step: Step;
   index: number;
   machines: ProcessDetail["equipment"];
 };
 
 // 로트마다 지금 있어야 할 자리. 자리가 바뀌면 CSS transition이 그 사이를 움직인다
-function placeLots(columns: Column[], lots: Lot[]) {
+function placeLots(columns: Column[], lots: Lot[], head: number) {
   const at = (column: number, px: number) =>
     `calc((100% - ${EXIT}px) * ${(column / columns.length).toFixed(4)} + ${px}px)`;
-  const beltTop = (row: number, drop = 0) => `calc(${row + 1} * ${ROW} + ${HEAD - BOX - 9 + drop}px)`;
+  const beltTop = (row: number, drop = 0) => `calc(${row + 1} * ${ROW} + ${head - BOX - 9 + drop}px)`;
   const firstIndex = columns[0].index;
   const lastIndex = columns.at(-1)!.index;
 
@@ -237,7 +275,7 @@ function Station({ equipment, process, step, lots }: StationProps) {
           {equipment.status === "FAULT" && "⚠ "}
           {equipment.name}
         </strong>
-        <EquipmentActions equipment={equipment} process={process.slug} />
+        <EquipmentActions equipment={equipment} process={process.slug} compact />
       </p>
       <p className="flex shrink-0 justify-between gap-1 tabular-nums">
         <span className={`truncate ${run ? "" : "text-muted"}`}>

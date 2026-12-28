@@ -59,7 +59,7 @@ async function Overview() {
           );
           if (!summary) {
             return (
-              <div key={p.slug} className="rounded border border-dashed border-line px-3 py-2 text-muted">
+              <div key={p.slug} className="rounded border border-dashed border-line px-3 py-1 text-muted">
                 {title}
                 <span className="text-xs">준비 중</span>
               </div>
@@ -70,19 +70,19 @@ async function Overview() {
             <Link
               key={p.slug}
               href={`/dashboard/processes/${p.slug}`}
-              className={`rounded border bg-panel px-3 py-2 hover:bg-accent/10 ${bad ? "border-warn" : "border-line"}`}
+              className={`rounded border bg-panel px-3 py-1 hover:bg-accent/10 ${bad ? "border-warn" : "border-line"}`}
             >
               {title}
               <span className="text-xs text-muted">
                 양품률 <strong className="text-accent">{summary.yieldText}</strong>{" "}
-                {bad && <strong className="text-warn">⚠ 이상 {summary.badLots}</strong>}
+                {bad && <strong className="text-warn">⚠ {summary.badLots}</strong>}
               </span>
             </Link>
           );
         })}
       </nav>
 
-      {sim && details.map((p) => <FactoryLine key={p.id} process={p} sim={sim} />)}
+      {sim && <FactoryLine processes={details} sim={sim} />}
 
       <div className="grid min-h-44 flex-1 gap-2 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="grid min-h-0 min-w-0 gap-2 xl:grid-cols-[3fr_2fr]">

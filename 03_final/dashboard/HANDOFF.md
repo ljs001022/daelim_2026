@@ -10,7 +10,7 @@
 
 | 화면 | 내용 |
 |---|---|
-| `/dashboard` | 공정 1~6 상태, 공정별 라인 애니메이션, 로트 진행표, 이상 알림 |
+| `/dashboard` | 공정 1~6 상태, 모든 공정을 이은 라인 애니메이션, 로트 진행표, 이상 알림 |
 | `/dashboard/processes/wafer` | 공정 1. 큰 신호 차트, 웨이퍼 검사 결과, 기준과 근거 |
 | `/dashboard/processes/oxidation` | 공정 2. 위치별 온도 비교, 산화막 두께와 균일도 |
 | `/dashboard/lots` | 로트 추적. 투입부터 결과까지 거친 설비, 측정값, 고장, 원인 설비 |
@@ -66,7 +66,7 @@ Deal-Grove 상수(위키백과 표, <100>): B/A는 건식 3.71e6·2.00eV, 습식
 - `lib/sim/actions.ts`: Server Action. 읽기 → 계산 → 저장
 - `lib/queries.ts`: 화면용 조회
 - `lib/status.ts`: 정상/이상 판정
-- `components/sim/FactoryLine.tsx`: 공정별 라인. 로트 상자는 자리만 바꾸면 CSS transition으로 움직인다
+- `components/sim/FactoryLine.tsx`: 생산 라인. 전체 현황은 공정을 모두 넘겨 한 줄로 잇고, 공정 화면은 하나만 넘긴다. 로트 상자는 자리만 바꾸면 CSS transition으로 움직인다
 - `components/sim/Machine.tsx`: 단계별 설비 그림. 새 공정을 더할 때 `ART`에 그림을 추가한다 (없으면 기본 그림)
 - `components/sim/`: 시뮬레이션 화면. `components/process/`: 공정 화면
 
