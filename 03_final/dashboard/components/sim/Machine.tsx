@@ -25,6 +25,10 @@ const ART: Record<string, (props: MachineProps) => ReactNode> = {
   검사: Inspector,
   산화: Furnace,
   "두께 측정": Gauge,
+  도포: Coater,
+  노광: Scanner,
+  현상: Developer,
+  "무늬 검사": Metrology,
 };
 
 // 설비 한 대의 단면 그림. 하는 일마다 다르게 움직인다
@@ -347,6 +351,114 @@ function Gauge({ active, progress }: MachineProps) {
   );
 }
 
+// 도는 웨이퍼 위에 감광액을 떨어뜨려 얇게 편다. 한 장씩 처리한다
+function Coater({ active, progress }: MachineProps) {
+  return (
+    <>
+      <path d="M44 52 V88 H156 V52" fill="none" strokeWidth={4} strokeLinejoin="round" className="stroke-line" />
+      <rect x={96} y={66} width={8} height={24} className="fill-muted" />
+      <ellipse cx={100} cy={64} rx={48} ry={10} className={active ? "fill-steel" : "fill-line"} />
+      {active && (
+        <>
+          <ellipse cx={100} cy={63} rx={48} ry={10} className="animate-glow fill-resist" />
+          <ellipse cx={100} cy={63} rx={32} ry={6} fill="none" strokeDasharray="12 8" className="animate-dash stroke-background/60" />
+          <Drops xs={[100]} y={30} className="fill-resist" />
+        </>
+      )}
+      <path d="M150 8 H100 V26" fill="none" strokeWidth={5} strokeLinejoin="round" className="stroke-muted" />
+      <WaferDots active={active} progress={progress} y={97} />
+    </>
+  );
+}
+
+// 마스크의 무늬를 렌즈로 줄여 웨이퍼에 찍는다. 고장 나면 빛이 흔들린다
+function Scanner({ active, progress, status }: MachineProps) {
+  return (
+    <>
+      <rect x={84} y={0} width={32} height={10} rx={3} className={active ? "animate-glow fill-beam" : "fill-line"} />
+      {active && (
+        <g className={status === "FAULT" ? "animate-sweep [--sweep:5px]" : ""}>
+          <path d="M88 10 H112 L122 24 H78 Z" className="fill-beam/30" />
+          <path d="M80 28 H120 L112 46 H88 Z" className="fill-beam/30" />
+          <path d="M90 54 H110 L104 72 H96 Z" className="animate-glow fill-beam/70" />
+        </g>
+      )}
+      {/* 마스크 */}
+      <rect x={70} y={24} width={60} height={4} className="fill-steel" />
+      {[76, 86, 96, 106, 116].map((x) => (
+        <rect key={x} x={x} y={24} width={5} height={4} className="fill-background" />
+      ))}
+      {/* 렌즈 */}
+      <ellipse cx={100} cy={50} rx={26} ry={6} className="fill-line stroke-muted" />
+      <path d="M30 86 H170" strokeWidth={4} className="stroke-line" />
+      <g className={active ? "animate-sweep [--sweep:22px]" : ""}>
+        <ellipse cx={100} cy={77} rx={42} ry={7} className={active ? "fill-steel" : "fill-line"} />
+        {active && <ellipse cx={100} cy={76} rx={42} ry={7} className="fill-resist/70" />}
+      </g>
+      <WaferDots active={active} progress={progress} y={97} />
+    </>
+  );
+}
+
+// 현상액을 뿌리면 빛을 받은 곳이 녹아 무늬가 드러난다
+function Developer({ active, progress }: MachineProps) {
+  return (
+    <>
+      <path d="M44 52 V88 H156 V52" fill="none" strokeWidth={4} strokeLinejoin="round" className="stroke-line" />
+      <ellipse cx={100} cy={66} rx={48} ry={10} className={active ? "fill-steel" : "fill-line"} />
+      {active && (
+        <>
+          <ellipse
+            cx={100}
+            cy={65}
+            rx={48}
+            ry={10}
+            className="fill-resist transition-opacity duration-[1600ms]"
+            style={{ opacity: 1 - progress * 0.8 }}
+          />
+          {[-30, -18, -6, 6, 18, 30].map((dx) => (
+            <line
+              key={dx}
+              x1={100 + dx}
+              x2={100 + dx}
+              y1={58}
+              y2={72}
+              strokeWidth={4}
+              className="stroke-resist transition-opacity duration-[1600ms]"
+              style={{ opacity: progress }}
+            />
+          ))}
+          <Drops xs={[72, 91, 109, 128]} y={28} className="fill-accent" />
+        </>
+      )}
+      <path d="M62 20 H138" strokeWidth={6} strokeLinecap="round" className="stroke-muted" />
+      <path d="M100 2 V18" strokeWidth={5} className="stroke-line" />
+      <WaferDots active={active} progress={progress} y={97} />
+    </>
+  );
+}
+
+// 무늬를 크게 비춰 굵기와 위치를 잰다
+function Metrology({ active, progress }: MachineProps) {
+  return (
+    <>
+      <ellipse cx={74} cy={66} rx={50} ry={11} className={active ? "fill-steel" : "fill-line"} />
+      <rect x={64} y={2} width={20} height={26} rx={3} className="fill-line stroke-muted" />
+      {active && <path d="M74 28 L68 66 H80 Z" className="animate-sweep fill-accent/60 [--sweep:30px]" />}
+      <rect x={134} y={14} width={50} height={44} rx={3} className="fill-background stroke-muted" />
+      {active && (
+        <>
+          {[140, 152, 164, 176].map((x) => (
+            <rect key={x} x={x - 2} y={18} width={5} height={36} className="fill-resist" />
+          ))}
+          <line x1={136} x2={182} y1={36} y2={36} strokeDasharray="4 2" className="animate-dash stroke-foreground" />
+        </>
+      )}
+      <WaferDots active={active} progress={progress} />
+    </>
+  );
+}
+
 // 그림이 없는 단계 (직접 등록한 설비)
 function Generic({ active }: MachineProps) {
   return (
@@ -363,13 +475,13 @@ function Drops({ xs, y, className }: { xs: number[]; y: number; className: strin
   ));
 }
 
-// 웨이퍼 5장 중 몇 장을 쟀는지
-function WaferDots({ active, progress }: { active: boolean; progress: number }) {
+// 웨이퍼 5장 중 몇 장을 끝냈는지
+function WaferDots({ active, progress, y = 92 }: { active: boolean; progress: number; y?: number }) {
   return [1, 2, 3, 4, 5].map((n) => (
     <circle
       key={n}
       cx={64 + n * 12}
-      cy={92}
+      cy={y}
       r={3.5}
       className={`transition-colors duration-500 ${active && progress * 5 >= n - 0.5 ? "fill-accent" : "fill-line"}`}
     />

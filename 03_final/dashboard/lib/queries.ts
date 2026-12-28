@@ -2,7 +2,7 @@ import { connection } from "next/server";
 import type { Parameter, Reading } from "@/lib/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { uniformity } from "@/lib/sim/oxide";
-import { STEPS } from "@/lib/sim/steps";
+import { faultOf, STEPS, stepIndexOf } from "@/lib/sim/steps";
 import { excess, isAbnormal } from "@/lib/status";
 
 const RECENT_LOTS = 8; // 화면에는 최근 로트만 보여 준다
@@ -22,7 +22,7 @@ function uniformityOf(readings: Reading[], parameters: Parameter[]): Reading[] {
 export async function getProcessDetail(slug: string) {
   await connection(); // 빌드할 때가 아니라 화면을 열 때마다 DB를 읽는다
 
-  const [process, parameters, equipmentRows, latestRuns] = await Promise.all([
+  const [process, parameters, equipmentRows, latestRuns, reworked] = await Promise.all([
     prisma.process.findUnique({ where: { slug } }),
     prisma.parameter.findMany({ where: { process: { slug } }, orderBy: { id: "asc" } }),
     prisma.equipment.findMany({
@@ -32,8 +32,9 @@ export async function getProcessDetail(slug: string) {
     prisma.run.findMany({
       where: { equipment: { process: { slug } } },
       orderBy: { startedAt: "desc" },
-      take: RECENT_LOTS * 10,
+      take: RECENT_LOTS * 12, // 포토는 로트 하나가 4단계를 세 번까지 거친다
     }),
+    prisma.lot.findMany({ where: { rework: { gt: 0 } }, select: { lotNo: true, rework: true } }),
   ]);
   if (!process) return null;
 
@@ -44,15 +45,21 @@ export async function getProcessDetail(slug: string) {
     orderBy: { measuredAt: "asc" },
   });
 
+  const rework = new Map(reworked.map((l) => [l.lotNo, l.rework]));
   const equipmentById = new Map(equipmentRows.map((e) => [e.id, e]));
   const runs = runRows.flatMap((run) => {
     const equipment = equipmentById.get(run.equipmentId);
     if (!equipment) return [];
     const own = readings.filter((r) => r.runId === run.id);
-    return [{ ...run, equipment, readings: [...own, ...uniformityOf(own, parameters)] }];
+    // 재작업한 로트는 마지막 시도의 결과만 양품률에 넣는다
+    const current = slug !== "photo" || run.attempt === (rework.get(run.lotNo) ?? 0);
+    return [{ ...run, current, equipment, readings: [...own, ...uniformityOf(own, parameters)] }];
   });
   const equipment = equipmentRows.map((e) => ({
     ...e,
+    // 지금 난 고장의 이름 (예: 초점 틀어짐)
+    faultName:
+      e.status === "FAULT" ? (faultOf(STEPS[stepIndexOf(slug, e.step)], e.faultSignal)?.label ?? "고장") : null,
     runs: runs.filter((r) => r.equipmentId === e.id),
   }));
 
@@ -71,6 +78,8 @@ export async function getProcessDetail(slug: string) {
           {
             runId: run.id,
             lotNo: run.lotNo,
+            attempt: run.attempt,
+            current: run.current,
             equipment: run.equipment,
             parameter,
             count: bad.length,
@@ -123,17 +132,34 @@ export async function getLotTrace(lotNo: string) {
   const minutesBetween = (from: Date, to: Date) => Math.max(0, (to.getTime() - from.getTime()) / 60_000);
   const signals = parameters.filter((p) => p.kind === "SIGNAL");
 
+  const resultIds = new Set(parameters.filter((p) => p.kind === "RESULT").map((p) => p.id));
+  // 거쳐야 하는 단계를 차례로 늘어놓는다. 재작업한 로트는 포토를 시도한 만큼 되풀이한다
+  const route = [...new Set(STEPS.map((s) => s.process))].flatMap((slug) =>
+    Array.from({ length: slug === "photo" ? lot.rework + 1 : 1 }, (_, attempt) =>
+      STEPS.flatMap((step, index) => (step.process === slug ? [{ step, index, attempt }] : [])),
+    ).flat(),
+  );
+
   let arrivedAt = lot.createdAt; // 이 단계에 도착한 시각
-  const steps = STEPS.map((step, index) => {
+  const steps = route.map(({ step, index, attempt }) => {
+    const again = step.process === "photo" ? lot.rework : 0;
     const base = {
+      key: `${step.process}-${step.name}-${attempt}`,
+      attempt: again > 0 ? attempt + 1 : null, // 재작업한 로트에만 몇 차인지 적는다
       name: step.name,
+      defects: step.faults.map((f) => f.defect),
       processName: processes.find((p) => p.slug === step.process)?.name ?? step.process,
-      waiting: lot.status === "WAITING" && lot.step === index,
+      waiting: lot.status === "WAITING" && lot.step === index && attempt === again,
     };
-    const run = runs.find((r) => r.equipment.step === step.name && r.equipment.process.slug === step.process);
+    const run = runs.find(
+      (r) =>
+        r.equipment.step === step.name && r.equipment.process.slug === step.process && r.attempt === attempt,
+    );
     if (!run) return { ...base, run: null };
 
     const own = readings.filter((r) => r.runId === run.id);
+    const inspected = own.filter((r) => resultIds.has(r.parameterId));
+    const failed = inspected.filter((r) => parameters.some((p) => p.id === r.parameterId && isAbnormal(p, r)));
     const waited = minutesBetween(arrivedAt, run.startedAt);
     const end = run.endedAt ?? now;
     arrivedAt = end;
@@ -145,7 +171,9 @@ export async function getLotTrace(lotNo: string) {
         endedAt: run.endedAt,
         waited,
         minutes: minutesBetween(run.startedAt, end),
-        inspected: new Set(own.flatMap((r) => r.waferNo ?? [])).size,
+        inspected: new Set(inspected.flatMap((r) => r.waferNo ?? [])).size,
+        failed: new Set(failed.flatMap((r) => r.waferNo ?? [])).size,
+        reworked: attempt < again, // 이 시도는 불량이라 다시 했다
         // 이 로트가 설비 안에 있는 동안 이어진 고장
         faults: faults.filter(
           (f) => f.equipmentId === run.equipmentId && f.startedAt < end && (!f.repairedAt || f.repairedAt > run.startedAt),
@@ -172,13 +200,11 @@ export async function getLotTrace(lotNo: string) {
     };
   });
 
-  // 불량 이름으로 원인 단계를 찾고, 없으면 처음으로 신호가 벗어난 단계로 본다
-  const causeStep =
-    lot.defect === null
-      ? null
-      : (STEPS.find((s) => s.fault?.defect === lot.defect)?.name ??
-        steps.find((s) => s.run?.signals.some((m) => m.abnormal > 0))?.name ??
-        null);
+  // 불량 이름으로 원인 단계를 찾는다. 같은 불량을 내는 단계가 여럿이면 신호가 벗어난 쪽으로,
+  // 재작업한 로트는 마지막 시도로 본다. 이름으로 찾지 못하면 처음으로 신호가 벗어난 단계로 본다
+  const strayed = (s: (typeof steps)[number]) => s.run?.signals.some((m) => m.abnormal > 0) ?? false;
+  const suspects = steps.filter((s) => s.run && s.defects.includes(lot.defect ?? ""));
+  const causeOf = lot.defect === null ? undefined : (suspects.findLast(strayed) ?? suspects.at(-1) ?? steps.find(strayed));
 
   const measured = runs.flatMap((run) => {
     const own = readings.filter((r) => r.runId === run.id);
@@ -191,7 +217,8 @@ export async function getLotTrace(lotNo: string) {
   const wafers = numbers.map((no) => {
     // 균일도는 로트 전체의 값이라 모든 웨이퍼에 같은 값을 적는다
     const cells = results.map((p) => {
-      const reading = measured.find((r) => r.parameterId === p.id && (r.waferNo === no || r.waferNo === null));
+      // 재작업했으면 마지막 결과를 쓴다
+      const reading = measured.findLast((r) => r.parameterId === p.id && (r.waferNo === no || r.waferNo === null));
       return reading ? { value: reading.value, abnormal: isAbnormal(p, reading) } : null;
     });
     return { no, cells, bad: cells.some((c) => c?.abnormal) };
@@ -200,8 +227,8 @@ export async function getLotTrace(lotNo: string) {
   return {
     lot,
     steps,
-    causeStep,
-    cause: steps.find((s) => s.name === causeStep)?.run?.equipment ?? null,
+    causeKey: causeOf?.key ?? null,
+    cause: causeOf?.run?.equipment ?? null,
     results,
     wafers,
   };

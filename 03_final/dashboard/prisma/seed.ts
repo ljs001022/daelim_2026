@@ -6,6 +6,7 @@ import { PrismaClient, type Prisma } from "../lib/generated/prisma/client";
 import { PROCESSES } from "../lib/processes";
 import { START_TIME } from "../lib/sim/steps";
 import { oxidationEquipment, oxidationParameters } from "./oxidation";
+import { photoEquipment, photoParameters } from "./photo";
 
 const prisma = new PrismaClient({
   adapter: new PrismaPg({ connectionString: process.env.DIRECT_URL }),
@@ -47,18 +48,20 @@ async function main() {
         data: [
           ...waferEquipment.map((e) => ({ ...e, processId: id("wafer") })),
           ...oxidationEquipment.map((e) => ({ ...e, processId: id("oxidation") })),
+          ...photoEquipment.map((e) => ({ ...e, processId: id("photo") })),
         ],
       });
       await tx.parameter.createMany({
         data: [
           ...waferParameters.map((p) => ({ ...p, processId: id("wafer") })),
           ...oxidationParameters.map((p) => ({ ...p, processId: id("oxidation") })),
+          ...photoParameters.map((p) => ({ ...p, processId: id("photo") })),
         ],
       });
     },
     { timeout: 60_000 },
   );
-  console.log(`공정 ${PROCESSES.length}개와 웨이퍼 제조, 산화의 설비와 기준값을 넣었습니다.`);
+  console.log(`공정 ${PROCESSES.length}개와 웨이퍼 제조, 산화, 포토의 설비와 기준값을 넣었습니다.`);
 }
 
 main()

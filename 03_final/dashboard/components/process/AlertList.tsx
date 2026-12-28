@@ -32,7 +32,7 @@ export default function AlertList({ processes, className }: AlertListProps) {
               <span>
                 <strong className="block text-sm">{e.name}</strong>
                 <span className="text-xs text-muted">
-                  {e.status === "FAULT" ? "고장 · 지나면 불량" : "수리 중 · 멈춤"}
+                  {e.status === "FAULT" ? (e.faultName === "고장" ? "고장 · 지나면 불량" : e.faultName) : "수리 중 · 멈춤"}
                   {e.statusSince && ` · ${formatTime(e.statusSince)}`}
                 </span>
               </span>
@@ -51,6 +51,7 @@ export default function AlertList({ processes, className }: AlertListProps) {
               <strong>
                 <LotLink lotNo={a.lotNo} />
               </strong>
+              {(a.attempt > 0 || !a.current) && <span className="text-xs text-muted">{a.attempt + 1}차</span>}
               <span>{a.parameter.name}</span>
               <strong className="ml-auto text-warn">
                 {a.worst}

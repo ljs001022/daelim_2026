@@ -4,6 +4,7 @@ import Notice from "@/components/Notice";
 import PageBar, { Stat } from "@/components/PageBar";
 import AlertList from "@/components/process/AlertList";
 import OxideTable from "@/components/process/OxideTable";
+import PhotoTable from "@/components/process/PhotoTable";
 import SignalBoard from "@/components/process/SignalBoard";
 import SpecTable from "@/components/process/SpecTable";
 import WaferTable from "@/components/process/WaferTable";
@@ -78,6 +79,8 @@ async function ProcessData({ slug, title }: { slug: string; title: string }) {
           <SignalBoard signals={toSignals(process)} />
           {slug === "oxidation" ? (
             <OxideTable process={process} className="shrink-0 lg:max-h-[35%]" />
+          ) : slug === "photo" ? (
+            <PhotoTable process={process} className="shrink-0 lg:max-h-[35%]" />
           ) : (
             <WaferTable
               parameters={process.parameters.filter((p) => p.kind === "RESULT")}
@@ -121,7 +124,11 @@ function toSignals(process: ProcessDetail) {
             dash: DASHES[position],
             readings: latest!.readings.filter((r) => r.position === position),
           }))
-        : runs.map((run) => ({ name: run.lotNo, dash: undefined, readings: run.readings }));
+        : runs.map((run) => ({
+            name: run.attempt > 0 ? `${run.lotNo} ${run.attempt + 1}차` : run.lotNo,
+            dash: undefined,
+            readings: run.readings,
+          }));
       return {
         id: p.id,
         title: p.name,

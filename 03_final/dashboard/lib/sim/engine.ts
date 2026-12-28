@@ -7,13 +7,18 @@ import {
   waferPosition,
   waferTemps,
 } from "./oxide";
+import { emptyPhoto, isPhotoSignal, type PhotoHistory, photoResult } from "./photo";
 import {
   FAULT_CHANCE,
+  faultOf,
+  MAX_REWORK,
   phaseAt,
   type Recipe,
   REPAIR_MINUTES,
   RESULTS,
   type Step,
+  type StepFault,
+  stepIndexOf,
   STEPS,
   TICK,
   totalMinutes,
@@ -25,6 +30,7 @@ export type SimEquipment = {
   step: number; // STEPS의 순서
   status: "NORMAL" | "FAULT" | "REPAIR";
   since: number; // 지금 상태가 된 시각 (ms)
+  faultSignal: string | null; // 고장 났을 때 벗어나는 신호
 };
 export type SimLot = {
   id: number;
@@ -33,12 +39,14 @@ export type SimLot = {
   status: "WAITING" | "PROCESSING" | "DONE";
   defect: string | null;
   recipe: Recipe; // 산화 방식
+  rework: number; // 포토를 다시 한 횟수
 };
 export type SimRun = {
   id: number | null; // null이면 이번 계산에서 새로 시작한 작업
   lotNo: string;
   equipmentId: number;
   recipe: Recipe | null; // 산화 공정의 작업에만 넣는다
+  attempt: number; // 몇 번째 재작업인지. 처음이면 0
   startedAt: number;
   done: number; // 가공한 시간 (분). 수리하느라 멈춘 시간은 빠진다
   endedAt: number | null;
@@ -65,6 +73,7 @@ export type World = {
   lots: SimLot[]; // 끝나지 않은 로트만
   runs: SimRun[]; // 끝나지 않은 작업만
   temps: Map<string, TempHistory>; // 로트마다 산화 중에 잰 온도. 산화막 두께를 계산할 때 쓴다
+  photo: Map<string, PhotoHistory>; // 로트마다 이번 시도에서 잰 포토 신호
 };
 
 const MINUTE = 60_000;
@@ -77,7 +86,7 @@ export function advance(
   random: () => number = Math.random,
 ) {
   const readings: SimReading[] = [];
-  const faults: { equipmentId: number; at: number }[] = [];
+  const faults: { equipmentId: number; at: number; signal: string }[] = [];
   const repaired: { equipmentId: number; at: number }[] = [];
 
   for (let passed = 0; passed < minutes; passed += TICK) {
@@ -93,6 +102,7 @@ export function advance(
       if (e.status !== "REPAIR" || world.now - e.since < REPAIR_MINUTES * MINUTE) continue;
       e.status = "NORMAL";
       e.since = world.now;
+      e.faultSignal = null;
       repaired.push({ equipmentId: e.id, at: world.now });
     }
   }
@@ -124,6 +134,7 @@ export function advance(
           lotNo: member.lotNo,
           equipmentId: chosen.id,
           recipe: step.process === "oxidation" ? member.recipe : null,
+          attempt: step.process === "photo" ? member.rework : 0,
           startedAt: world.now,
           done: 0,
           endedAt: null,
@@ -144,16 +155,18 @@ export function advance(
     const { run: first, lot: firstLot } = jobs[0];
     const step = STEPS[firstLot.step];
 
-    if (step.fault && equipment.status === "NORMAL" && random() < FAULT_CHANCE * TICK) {
+    if (step.faults.length > 0 && equipment.status === "NORMAL" && random() < FAULT_CHANCE * TICK) {
+      const { signal } = step.faults[Math.floor(random() * step.faults.length)];
       equipment.status = "FAULT";
       equipment.since = world.now;
-      faults.push({ equipmentId: equipment.id, at: world.now });
+      equipment.faultSignal = signal;
+      faults.push({ equipmentId: equipment.id, at: world.now, signal });
     }
-    const broken = step.fault !== null && equipment.status === "FAULT";
+    const fault = equipment.status === "FAULT" ? faultOf(step, equipment.faultSignal) : null;
     // 고장 난 설비를 지난 로트는 불량이 되고, 나중에 고쳐도 되돌아오지 않는다
-    if (broken && !step.fault!.measured) for (const { lot } of jobs) lot.defect ??= step.fault!.defect;
+    if (fault && !fault.measured) for (const { lot } of jobs) lot.defect ??= fault.defect;
 
-    measure(equipment, step, jobs, broken);
+    measure(equipment, step, jobs, fault);
 
     const total = totalMinutes(step, firstLot.recipe);
     const finished = first.done + TICK >= total;
@@ -163,9 +176,19 @@ export function advance(
       run.endedAt = world.now + TICK * MINUTE;
       if (step.inspect === "wafer") inspectWafers(run, lot);
       if (step.inspect === "oxide") inspectOxide(run, lot);
+      if (step.inspect === "photo") inspectPhoto(run, lot);
+      const failed = step.inspect !== undefined && lot.defect !== null;
+      // 포토는 감광액을 벗기고 처음부터 다시 할 수 있다
+      if (failed && step.reworkTo && lot.rework < MAX_REWORK) {
+        lot.rework += 1;
+        lot.defect = null;
+        lot.step = stepIndexOf(step.process, step.reworkTo);
+        lot.status = "WAITING";
+        world.photo.delete(lot.lotNo);
+        continue;
+      }
       // 검사에서 불량이 나온 로트는 폐기하고 다음 공정으로 보내지 않는다
-      const scrapped = step.inspect !== undefined && lot.defect !== null;
-      if (scrapped || lot.step === STEPS.length - 1) {
+      if (failed || lot.step === STEPS.length - 1) {
         lot.status = "DONE";
       } else {
         lot.step += 1;
@@ -179,7 +202,7 @@ export function advance(
     equipment: SimEquipment,
     step: Step,
     jobs: { run: SimRun; lot: SimLot }[],
-    broken: boolean,
+    fault: StepFault | null, // 지금 난 고장
   ) {
     const { done } = jobs[0].run;
     const phase = phaseAt(step, jobs[0].lot.recipe, done);
@@ -188,10 +211,9 @@ export function advance(
     for (const signal of step.signals) {
       if (phase.kind !== "main" && !signal.positions) continue;
       for (const position of signal.positions ?? [null]) {
-        const { fault } = step;
         const hit =
-          broken && signal.code === fault!.signal && (!fault!.position || fault!.position === position);
-        let value = signalValue(signal.code, hit ? world.now - equipment.since : null, step.fault);
+          fault !== null && signal.code === fault.signal && (!fault.position || fault.position === position);
+        let value = signalValue(signal.code, hit ? world.now - equipment.since : null, fault);
         if (step.heat && phase.kind !== "main") {
           const ratio = (done - phase.from) / phase.minutes;
           const target = limits.get(signal.code)?.target ?? step.heat.from;
@@ -206,9 +228,14 @@ export function advance(
             value,
             at: world.now,
             step: phase.name,
-            waferNo: null,
+            waferNo: step.perWafer ? done / step.every + 1 : null,
             position,
           });
+          if (isPhotoSignal(signal.code)) {
+            const history = world.photo.get(lot.lotNo) ?? emptyPhoto();
+            history[signal.code].push(value);
+            world.photo.set(lot.lotNo, history);
+          }
           if (signal.code === "ox_temp" && phase.kind === "main") {
             const history = world.temps.get(lot.lotNo) ?? emptyHistory();
             history[position as Position].push(value);
@@ -220,10 +247,11 @@ export function advance(
   }
 
   // faultAge가 null이면 정상 범위 안, 아니면 고장이 오래될수록 범위에서 더 멀어진다
-  function signalValue(code: string, faultAge: number | null, fault: Step["fault"]) {
+  function signalValue(code: string, faultAge: number | null, fault: StepFault | null) {
     const { lower, upper, target } = limits.get(code) ?? { lower: null, upper: null, target: null };
     const center = target ?? 0;
-    const half = upper !== null && lower !== null ? (upper - lower) / 2 : 1;
+    // 상한만 있는 항목은 목표에서 상한까지를 정상 폭의 절반으로 본다
+    const half = upper === null ? 1 : lower === null ? upper - center : (upper - lower) / 2;
     const wobble = (random() - 0.5) * 0.6;
     const [start, end] = fault?.drift ?? [1.4, 2.2];
     const drift =
@@ -235,7 +263,7 @@ export function advance(
 
   // 불량 로트는 원인이 된 항목이 기준을 넘고, 나머지 항목은 정상으로 나온다
   function inspectWafers(run: SimRun, lot: SimLot) {
-    const cause = STEPS.find((s) => s.fault?.defect === lot.defect)?.fault?.result;
+    const cause = STEPS.flatMap((s) => s.faults).find((f) => f.defect === lot.defect)?.result;
     for (let waferNo = 1; waferNo <= WAFERS_PER_LOT; waferNo++) {
       for (const result of RESULTS) {
         const upper = limits.get(result.code)?.upper ?? result.typical;
@@ -285,5 +313,30 @@ export function advance(
     ) {
       lot.defect = "두께 불량";
     }
+  }
+
+  // 이번 시도의 신호로 웨이퍼마다 무늬를 계산하고, 그 결과로 불량을 정한다
+  function inspectPhoto(run: SimRun, lot: SimLot) {
+    const history = world.photo.get(lot.lotNo) ?? emptyPhoto();
+    const bad = new Set<string>();
+    for (let waferNo = 1; waferNo <= WAFERS_PER_LOT; waferNo++) {
+      const result = photoResult(history, waferNo);
+      if (!result) return; // 신호 기록이 없으면 계산할 수 없다
+      const error = () => random() * 2 - 1;
+      const values = [
+        { code: "contrast", value: Math.min(100, result.contrast + error()), digits: 0 },
+        { code: "overlay", value: Math.max(0, result.overlay + error() * 3), digits: 0 },
+        { code: "cd", value: result.cd + error(), digits: 1 },
+      ];
+      for (const { code, value: raw, digits } of values) {
+        const value = Number(raw.toFixed(digits));
+        const { lower, upper } = limits.get(code) ?? { lower: null, upper: null };
+        if ((lower !== null && value < lower) || (upper !== null && value > upper)) bad.add(code);
+        readings.push({ run, code, value, at: world.now, step: STEPS[lot.step].name, waferNo, position: null });
+      }
+    }
+    if (bad.has("contrast")) lot.defect = "초점 불량";
+    else if (bad.has("overlay")) lot.defect = "정렬 불량";
+    else if (bad.has("cd")) lot.defect = "굵기 불량";
   }
 }

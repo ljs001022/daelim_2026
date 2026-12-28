@@ -58,6 +58,7 @@ model Equipment {
   step        String // 사용 단계 (절단, 연마 ...)
   status      EquipmentStatus @default(NORMAL)
   statusSince DateTime? // 지금 상태가 된 시각 (가상 시간)
+  faultSignal String? // 고장 났을 때 벗어나는 신호. 노광기처럼 고장이 여러 종류일 때 구분한다
   process     Process         @relation(fields: [processId], references: [id], onDelete: Cascade)
   runs        Run[]
   faults      Fault[]
@@ -92,13 +93,14 @@ model Run {
   equipmentId Int
   lotNo       String
   recipe      Recipe?
+  attempt     Int       @default(0) // 몇 번째 재작업인지. 처음이면 0
   startedAt   DateTime
   endedAt     DateTime? // null이면 진행 중
   doneMinutes Float     @default(0) // 시뮬레이션에서 가공한 시간. 수리로 멈춘 시간은 빠진다
   equipment   Equipment @relation(fields: [equipmentId], references: [id], onDelete: Cascade)
   readings    Reading[]
 
-  @@unique([equipmentId, lotNo])
+  @@unique([equipmentId, lotNo, attempt])
 }
 
 model Reading {
@@ -136,6 +138,7 @@ model Lot {
   status     LotStatus @default(WAITING)
   recipe     Recipe    @default(DRY) // 산화 방식. 투입할 때 고른다
   defect     String? // 고장 난 설비를 지나며 생긴 불량
+  rework     Int       @default(0) // 포토를 다시 한 횟수
   createdAt  DateTime // 가상 시간
   finishedAt DateTime?
 }

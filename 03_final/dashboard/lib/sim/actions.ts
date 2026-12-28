@@ -5,6 +5,7 @@ import type { Prisma } from "@/lib/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { advance, emptyHistory, type Limits, limitKey, type World } from "@/lib/sim/engine";
 import { POSITIONS } from "@/lib/sim/oxide";
+import { emptyPhoto, isPhotoSignal, PHOTO_SIGNALS } from "@/lib/sim/photo";
 import {
   MAX_ACTIVE_LOTS,
   MINUTES_PER_SECOND,
@@ -82,6 +83,7 @@ async function advanceTime(
   // 할 일이 없으면 시계도 멈춘다
   if (lots.length === 0 && !equipment.some((e) => e.status === "REPAIR")) return false;
 
+  const [temps, photo] = await Promise.all([readTemps(lots), readPhoto(lots)]);
   const world: World = {
     now: sim.now.getTime(),
     equipment: equipment
@@ -90,26 +92,30 @@ async function advanceTime(
         step: stepIndexOf(e.process.slug, e.step),
         status: e.status,
         since: (e.statusSince ?? sim.now).getTime(),
+        faultSignal: e.faultSignal,
       }))
       .filter((e) => e.step !== -1), // 시뮬레이션에 없는 단계의 설비는 쓰지 않는다
-    lots: lots.map(({ id, lotNo, step, status, defect, recipe }) => ({
+    lots: lots.map(({ id, lotNo, step, status, defect, recipe, rework }) => ({
       id,
       lotNo,
       step,
       status,
       defect,
       recipe,
+      rework,
     })),
     runs: runs.map((r) => ({
       id: r.id,
       lotNo: r.lotNo,
       equipmentId: r.equipmentId,
       recipe: r.recipe,
+      attempt: r.attempt,
       startedAt: r.startedAt.getTime(),
       done: r.doneMinutes,
       endedAt: null,
     })),
-    temps: await readTemps(lots),
+    temps,
+    photo,
   };
   const before = new Map(world.lots.map((l) => [l.id, { ...l }]));
   const limits = new Map<string, Limits>(parameters.map((p) => [limitKey(p.code, p.recipe), p]));
@@ -133,13 +139,16 @@ async function advanceTime(
             lotNo: r.lotNo,
             equipmentId: r.equipmentId,
             recipe: r.recipe,
+            attempt: r.attempt,
             startedAt: date(r.startedAt),
             endedAt: r.endedAt === null ? null : date(r.endedAt),
             doneMinutes: r.done,
           })),
         });
         for (const run of started) {
-          run.id = created.find((c) => c.lotNo === run.lotNo && c.equipmentId === run.equipmentId)!.id;
+          run.id = created.find(
+            (c) => c.lotNo === run.lotNo && c.equipmentId === run.equipmentId && c.attempt === run.attempt,
+          )!.id;
         }
       }
 
@@ -186,6 +195,7 @@ async function advanceTime(
             step: lot.step,
             status: lot.status,
             defect: lot.defect,
+            rework: lot.rework,
             finishedAt: lot.status === "DONE" ? date(lastRun?.endedAt ?? world.now) : null,
           },
         });
@@ -194,14 +204,14 @@ async function advanceTime(
       for (const f of faults) {
         await tx.equipment.update({
           where: { id: f.equipmentId },
-          data: { status: "FAULT", statusSince: date(f.at) },
+          data: { status: "FAULT", statusSince: date(f.at), faultSignal: f.signal },
         });
         await tx.fault.create({ data: { equipmentId: f.equipmentId, startedAt: date(f.at) } });
       }
       for (const r of repaired) {
         await tx.equipment.update({
           where: { id: r.equipmentId },
-          data: { status: "NORMAL", statusSince: date(r.at) },
+          data: { status: "NORMAL", statusSince: date(r.at), faultSignal: null },
         });
         await tx.fault.updateMany({
           where: { equipmentId: r.equipmentId, repairedAt: null },
@@ -232,6 +242,30 @@ async function readTemps(lots: { lotNo: string; step: number }[]): Promise<World
     temps.set(run.lotNo, history);
   }
   return temps;
+}
+
+// 포토 중인 로트의 이번 시도 신호. 무늬 검사에서 결과를 계산할 때 쓴다
+async function readPhoto(lots: { lotNo: string; step: number; rework: number }[]): Promise<World["photo"]> {
+  const first = stepIndexOf("photo", "도포");
+  const active = lots.filter((l) => l.step >= first && STEPS[l.step]?.process === "photo");
+  const photo: World["photo"] = new Map();
+  if (active.length === 0) return photo;
+
+  const readings = await prisma.reading.findMany({
+    where: {
+      parameter: { code: { in: [...PHOTO_SIGNALS] } },
+      run: { OR: active.map((l) => ({ lotNo: l.lotNo, attempt: l.rework })) },
+    },
+    orderBy: [{ measuredAt: "asc" }, { id: "asc" }],
+    select: { value: true, parameter: { select: { code: true } }, run: { select: { lotNo: true } } },
+  });
+  for (const { value, parameter, run } of readings) {
+    if (!isPhotoSignal(parameter.code)) continue;
+    const history = photo.get(run.lotNo) ?? emptyPhoto();
+    history[parameter.code].push(value);
+    photo.set(run.lotNo, history);
+  }
+  return photo;
 }
 
 // 재료 투입: 새 로트를 첫 단계 앞에 세운다. 산화 방식은 이때 정한다
@@ -269,14 +303,18 @@ export async function breakEquipment(id: number): Promise<string | null> {
       include: { process: true, runs: { where: { endedAt: null } } },
     });
     if (!equipment) return "설비를 찾을 수 없어요.";
-    const fault = STEPS[stepIndexOf(equipment.process.slug, equipment.step)]?.fault;
-    if (!fault) return "고장 나지 않는 설비예요.";
+    const kinds = STEPS[stepIndexOf(equipment.process.slug, equipment.step)]?.faults ?? [];
+    if (kinds.length === 0) return "고장 나지 않는 설비예요.";
+    const fault = kinds[Math.floor(Math.random() * kinds.length)];
     if (equipment.status !== "NORMAL") return "이미 고장 났거나 수리 중이에요.";
 
     const saved = await commit(sim.version, {}, async (tx) => {
-      await tx.equipment.update({ where: { id }, data: { status: "FAULT", statusSince: sim.now } });
+      await tx.equipment.update({
+        where: { id },
+        data: { status: "FAULT", statusSince: sim.now, faultSignal: fault.signal },
+      });
       await tx.fault.create({ data: { equipmentId: id, startedAt: sim.now } });
-      // 지금 이 설비 안에 있는 로트는 바로 불량이 된다. 확산로는 두께를 잰 뒤에 정한다
+      // 지금 이 설비 안에 있는 로트는 바로 불량이 된다. 확산로와 포토 설비는 검사한 뒤에 정한다
       if (fault.measured) return;
       await tx.lot.updateMany({
         where: { lotNo: { in: equipment.runs.map((r) => r.lotNo) }, defect: null, status: "PROCESSING" },
@@ -314,7 +352,7 @@ export async function resetSimulation(): Promise<string | null> {
         await tx.run.deleteMany(); // 측정값도 함께 지워진다
         await tx.lot.deleteMany();
         await tx.fault.deleteMany();
-        await tx.equipment.updateMany({ data: { status: "NORMAL", statusSince: null } });
+        await tx.equipment.updateMany({ data: { status: "NORMAL", statusSince: null, faultSignal: null } });
       },
     );
     return saved ? null : "retry";

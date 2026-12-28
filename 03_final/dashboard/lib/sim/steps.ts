@@ -5,6 +5,16 @@ export type Recipe = "DRY" | "WET";
 export const RECIPE_NAMES: Record<Recipe, string> = { DRY: "건식", WET: "습식" };
 
 type Minutes = number | Record<Recipe, number>;
+export type StepFault = {
+  signal: string; // 벗어나는 신호
+  direction: 1 | -1;
+  defect: string; // 생기는 불량
+  result: string; // 불량이 드러나는 검사 항목
+  label?: string; // 화면에 적는 고장 이름. 없으면 "고장"
+  position?: string; // 이 위치의 값만 벗어난다
+  drift?: [number, number]; // 벗어나는 정도 (정상 폭의 절반에 대한 배수). 고장 직후와 오래된 뒤
+  measured?: boolean; // true면 고장만으로 불량이 되지 않고, 뒤의 측정 결과로 정한다
+};
 export type Step = {
   process: string; // 공정의 slug
   name: string; // Equipment.step과 같은 이름
@@ -12,19 +22,12 @@ export type Step = {
   every: number; // 신호를 재는 간격 (분). TICK의 배수여야 한다
   // positions가 있으면 위치마다 잰다
   signals: { code: string; digits: number; positions?: readonly string[] }[];
-  // 설비가 고장 나면 어떤 신호가 어느 쪽으로 벗어나고 어떤 불량이 생기는지. null이면 고장 나지 않는다
-  fault: {
-    signal: string;
-    direction: 1 | -1;
-    defect: string;
-    result: string;
-    position?: string; // 이 위치의 값만 벗어난다
-    drift?: [number, number]; // 벗어나는 정도 (정상 폭의 절반에 대한 배수). 고장 직후와 오래된 뒤
-    measured?: boolean; // true면 고장만으로 불량이 되지 않고, 뒤의 측정 결과로 정한다
-  } | null;
+  perWafer?: boolean; // 웨이퍼를 한 장씩 처리한다. every마다 한 장이다
+  faults: StepFault[]; // 고장의 종류. 비어 있으면 고장 나지 않고, 여러 개면 그중 하나가 난다
   heat?: { minutes: number; every: number; from: number }; // 앞뒤로 데우고 식히는 시간과 시작 온도 (℃)
   capacity?: number; // 한 번에 넣는 로트 수. 없으면 1
-  inspect?: "wafer" | "oxide"; // 끝날 때 웨이퍼를 검사한다. 불량이면 로트를 폐기한다
+  inspect?: "wafer" | "oxide" | "photo"; // 끝날 때 웨이퍼를 검사한다. 불량이면 로트를 폐기한다
+  reworkTo?: string; // 불량이면 폐기하기 전에 이 단계로 돌려보내 다시 한다
 };
 
 export const STEPS: Step[] = [
@@ -34,7 +37,7 @@ export const STEPS: Step[] = [
     minutes: 480,
     every: 60,
     signals: [{ code: "pull_speed", digits: 2 }],
-    fault: { signal: "pull_speed", direction: 1, defect: "결정 결함", result: "defect_count" },
+    faults: [{ signal: "pull_speed", direction: 1, defect: "결정 결함", result: "defect_count" }],
   },
   {
     process: "wafer",
@@ -45,7 +48,7 @@ export const STEPS: Step[] = [
       { code: "slurry_temp", digits: 1 },
       { code: "wire_tension", digits: 1 },
     ],
-    fault: { signal: "slurry_temp", direction: 1, defect: "휨", result: "warp" },
+    faults: [{ signal: "slurry_temp", direction: 1, defect: "휨", result: "warp" }],
   },
   {
     process: "wafer",
@@ -53,7 +56,7 @@ export const STEPS: Step[] = [
     minutes: 120,
     every: 15,
     signals: [{ code: "polish_pressure", digits: 3 }],
-    fault: { signal: "polish_pressure", direction: 1, defect: "두께 편차", result: "ttv" },
+    faults: [{ signal: "polish_pressure", direction: 1, defect: "두께 편차", result: "ttv" }],
   },
   {
     process: "wafer",
@@ -61,9 +64,9 @@ export const STEPS: Step[] = [
     minutes: 120,
     every: 15,
     signals: [{ code: "water_flow", digits: 1 }],
-    fault: { signal: "water_flow", direction: -1, defect: "표면 결함", result: "defect_count" },
+    faults: [{ signal: "water_flow", direction: -1, defect: "표면 결함", result: "defect_count" }],
   },
-  { process: "wafer", name: "검사", minutes: 60, every: 60, signals: [], fault: null, inspect: "wafer" },
+  { process: "wafer", name: "검사", minutes: 60, every: 60, signals: [], faults: [], inspect: "wafer" },
   {
     // 1000℃에서 목표 두께(건식 50nm, 습식 500nm)가 되는 시간. Deal-Grove 계산값은 44분, 88분
     process: "oxidation",
@@ -74,15 +77,17 @@ export const STEPS: Step[] = [
       { code: "ox_temp", digits: 1, positions: POSITIONS },
       { code: "ox_flow", digits: 2 },
     ],
-    fault: {
-      signal: "ox_temp",
-      direction: -1,
-      defect: "균일도 불량",
-      result: "ox_uniformity",
-      position: "입구",
-      drift: [3.8, 4.2], // 약 20℃
-      measured: true,
-    },
+    faults: [
+      {
+        signal: "ox_temp",
+        direction: -1,
+        defect: "균일도 불량",
+        result: "ox_uniformity",
+        position: "입구",
+        drift: [3.8, 4.2], // 약 20℃
+        measured: true,
+      },
+    ],
     heat: { minutes: 60, every: 15, from: 700 },
     capacity: 3,
   },
@@ -92,8 +97,56 @@ export const STEPS: Step[] = [
     minutes: 30,
     every: 30,
     signals: [],
-    fault: null,
+    faults: [],
     inspect: "oxide",
+  },
+  {
+    process: "photo",
+    name: "도포",
+    minutes: 50,
+    every: 10,
+    signals: [{ code: "spin_speed", digits: 0 }],
+    perWafer: true,
+    faults: [
+      { signal: "spin_speed", direction: -1, defect: "굵기 불량", result: "cd", label: "회전 느려짐", drift: [5, 6], measured: true },
+    ],
+  },
+  {
+    process: "photo",
+    name: "노광",
+    minutes: 50,
+    every: 10,
+    signals: [
+      { code: "dose", digits: 1 },
+      { code: "focus", digits: 2 },
+      { code: "align", digits: 0 },
+    ],
+    perWafer: true,
+    faults: [
+      { signal: "focus", direction: 1, defect: "초점 불량", result: "contrast", label: "초점 틀어짐", drift: [1.8, 2.4], measured: true },
+      { signal: "align", direction: 1, defect: "정렬 불량", result: "overlay", label: "정렬 어긋남", drift: [1.5, 2.2], measured: true },
+    ],
+  },
+  {
+    process: "photo",
+    name: "현상",
+    minutes: 50,
+    every: 10,
+    signals: [{ code: "develop_time", digits: 1 }],
+    perWafer: true,
+    faults: [
+      { signal: "develop_time", direction: -1, defect: "굵기 불량", result: "cd", label: "현상 시간 짧아짐", drift: [2.5, 3.5], measured: true },
+    ],
+  },
+  {
+    process: "photo",
+    name: "무늬 검사",
+    minutes: 30,
+    every: 30,
+    signals: [],
+    faults: [],
+    inspect: "photo",
+    reworkTo: "도포",
   },
 ];
 
@@ -106,6 +159,7 @@ export const RESULTS = [
 ];
 
 export const WAFERS_PER_LOT = 5;
+export const MAX_REWORK = 2; // 포토를 다시 할 수 있는 횟수. 넘으면 폐기한다
 export const MAX_ACTIVE_LOTS = 10; // 한꺼번에 공장 안에 둘 수 있는 로트 수
 export const TICK = 5; // 계산하는 가장 작은 시간 단위 (가상 분)
 export const MINUTES_PER_SECOND = 10; // 실제 1초 = 가상 10분
@@ -115,6 +169,10 @@ export const START_TIME = new Date("2026-12-23T14:00:00+09:00"); // 가상 시�
 
 export const stepIndexOf = (process: string, step: string) =>
   STEPS.findIndex((s) => s.process === process && s.name === step);
+
+// 지금 난 고장의 종류. 어떤 신호인지 적혀 있지 않으면 첫 번째로 본다
+export const faultOf = (step: Step | undefined, signal: string | null) =>
+  step?.faults.find((f) => f.signal === signal) ?? step?.faults[0] ?? null;
 
 const byRecipe = (minutes: Minutes, recipe: Recipe) =>
   typeof minutes === "number" ? minutes : minutes[recipe];
@@ -135,13 +193,18 @@ export function phaseAt(step: Step, recipe: Recipe, done: number) {
   return { kind: "cool" as const, name: "식히기", from: heat.minutes + main, minutes: heat.minutes, every: heat.every };
 }
 
-type LotState = { step: number; status: string; defect: string | null };
+type LotState = { step: number; status: string; defect: string | null; rework: number };
+
+// 다시 하는 중인지. 재작업은 포토에서만 한다
+export const reworking = (lot: LotState) =>
+  lot.rework > 0 && lot.status !== "DONE" && STEPS[lot.step]?.process === "photo";
 
 // 로트가 지금 어디에 있는지 한마디로
 export function lotState(lot: LotState) {
   if (lot.status === "DONE") return lot.defect === null ? "양품" : `불량 · ${lot.defect}`;
   const name = STEPS[lot.step]?.name ?? "알 수 없는 단계";
-  return lot.status === "WAITING" ? `${name} 대기` : `${name} 중`;
+  const again = reworking(lot) ? ` · 재작업 ${lot.rework}` : "";
+  return (lot.status === "WAITING" ? `${name} 대기` : `${name} 중`) + again;
 }
 
 // 공정 하나를 마친 로트의 결과. 아직 그 공정에 있거나 도착하지 않았으면 null

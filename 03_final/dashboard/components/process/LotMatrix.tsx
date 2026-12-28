@@ -1,66 +1,103 @@
 import LotLink from "@/components/lot/LotLink";
 import Panel from "@/components/Panel";
-import type { ProcessDetail } from "@/lib/queries";
+import type { ProcessDetail, SimulationDetail } from "@/lib/queries";
+import { lotState, STEPS } from "@/lib/sim/steps";
 
-type LotMatrixProps = { process: ProcessDetail; className?: string };
+type LotMatrixProps = {
+  processes: ProcessDetail[];
+  lots: SimulationDetail["lots"];
+  className?: string;
+};
+type Lot = LotMatrixProps["lots"][number];
 
-// 로트가 어느 단계까지 갔고 어디서 이상이 났는지 한눈에 보는 표
-export default function LotMatrix({ process, className }: LotMatrixProps) {
-  const lots = [
-    ...new Set(
-      [...process.runs]
-        .sort((a, b) => b.startedAt.getTime() - a.startedAt.getTime())
-        .map((r) => r.lotNo),
-    ),
-  ];
-  const steps = [...new Set(process.equipment.map((e) => e.step))];
+const SHOWN = 12;
+
+// 로트가 어느 단계까지 갔고 어디서 이상이 났는지, 모든 공정을 이어서 한눈에 보는 표
+export default function LotMatrix({ processes, lots, className }: LotMatrixProps) {
+  const columns = STEPS.flatMap((step, index) => {
+    const process = processes.find((p) => p.slug === step.process);
+    return process ? [{ step, index, process }] : [];
+  });
+  const first = (c: number) => c === 0 || columns[c - 1].process !== columns[c].process;
 
   return (
-    <Panel title={`${process.order}. ${process.name} 로트 진행`} note="최근 로트부터" className={className}>
-      {lots.length === 0 && (
+    <Panel title="로트 진행" note={`최근 ${SHOWN}개 로트`} className={className}>
+      {lots.length === 0 ? (
         <p className="px-3 py-2 text-xs text-muted">
-          {process.order === 1
-            ? "아직 투입한 재료가 없어요. 위의 “건식 투입”이나 “습식 투입”을 눌러 시작하세요."
-            : "아직 이 공정에 들어온 로트가 없어요."}
+          아직 투입한 재료가 없어요. 위의 “건식 투입”이나 “습식 투입”을 눌러 시작하세요.
         </p>
-      )}
-      <table className="w-full whitespace-nowrap text-center text-xs">
-        <thead className="text-muted">
-          <tr>
-            <th className="px-3 py-1.5 text-left">로트</th>
-            {steps.map((s) => (
-              <th key={s} className="px-2">
-                {s}
+      ) : (
+        <table className="w-full whitespace-nowrap text-center text-xs">
+          <thead className="sticky top-0 bg-panel text-muted">
+            <tr>
+              <th rowSpan={2} className="px-3 text-left">
+                로트
               </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {lots.map((lotNo) => (
-            <tr key={lotNo} className="border-t border-line">
-              <th className="px-3 py-1.5 text-left">
-                <LotLink lotNo={lotNo} />
+              <th rowSpan={2} className="px-2 text-left">
+                지금
               </th>
-              {steps.map((step) => {
-                const run = process.runs.find((r) => r.lotNo === lotNo && r.equipment.step === step);
-                if (!run) {
-                  return (
-                    <td key={step} className="text-muted">
-                      대기
-                    </td>
-                  );
-                }
-                const abnormal = process.alerts.some((a) => a.runId === run.id);
-                return (
-                  <td key={step} className={`font-bold ${abnormal ? "bg-warn/15 text-warn" : "text-accent"}`}>
-                    {abnormal ? "⚠ 이상" : run.endedAt ? "완료" : "진행 중"}
-                  </td>
-                );
-              })}
+              {processes.map((p) => (
+                <th key={p.id} colSpan={columns.filter((c) => c.process === p).length} className="border-l border-line pt-1">
+                  {p.order}. {p.name}
+                </th>
+              ))}
             </tr>
-          ))}
-        </tbody>
-      </table>
+            <tr>
+              {columns.map(({ step, index }, c) => (
+                <th key={index} className={`min-w-8 whitespace-normal break-keep px-0.5 pb-1 align-bottom font-normal leading-tight ${first(c) ? "border-l border-line" : ""}`}>
+                  {step.name}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {[...lots]
+              .reverse()
+              .slice(0, SHOWN)
+              .map((lot) => (
+                <tr key={lot.id} className="border-t border-line">
+                  <th className="px-3 py-1 text-left">
+                    <LotLink lotNo={lot.lotNo} />
+                  </th>
+                  <td
+                    className={`px-2 text-left font-bold ${lot.defect ? "text-warn" : lot.status === "DONE" ? "text-accent" : ""}`}
+                  >
+                    {lot.defect ?? lotState(lot)}
+                  </td>
+                  {columns.map((column, c) => {
+                    const { text, name, tone } = cellOf(column, lot);
+                    return (
+                      <td
+                        key={column.index}
+                        title={`${column.step.name}: ${name}`}
+                        className={`px-1 ${first(c) ? "border-l border-line" : ""} ${tone}`}
+                      >
+                        <span aria-hidden>{text}</span>
+                        <span className="sr-only">{name}</span>
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+          </tbody>
+        </table>
+      )}
     </Panel>
   );
+}
+
+// 단계가 많아서 칸에는 짧은 표시만 적고, 뜻은 title로 알려 준다. 재작업했으면 마지막 시도를 본다
+function cellOf({ step, index, process }: { step: { name: string }; index: number; process: ProcessDetail }, lot: Lot) {
+  const run = process.runs.findLast((r) => r.lotNo === lot.lotNo && r.equipment.step === step.name);
+  if (run && run.current) {
+    if (process.alerts.some((a) => a.runId === run.id)) {
+      return { text: "⚠", name: "이상", tone: "bg-warn/15 font-bold text-warn" };
+    }
+    return run.endedAt
+      ? { text: "●", name: "완료", tone: "text-accent" }
+      : { text: "▶", name: "진행 중", tone: "font-bold text-foreground" };
+  }
+  if (lot.step > index) return { text: "●", name: "완료", tone: "text-accent" };
+  if (lot.status === "DONE") return { text: "", name: "거치지 않음", tone: "" };
+  return { text: "·", name: "대기", tone: "text-muted" };
 }

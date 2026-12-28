@@ -73,7 +73,7 @@ async function Overview() {
               className={`rounded border bg-panel px-3 py-1 hover:bg-accent/10 ${bad ? "border-warn" : "border-line"}`}
             >
               {title}
-              <span className="text-xs text-muted">
+              <span className="block truncate text-xs text-muted">
                 양품률 <strong className="text-accent">{summary.yieldText}</strong>{" "}
                 {bad && <strong className="text-warn">⚠ {summary.badLots}</strong>}
               </span>
@@ -85,11 +85,7 @@ async function Overview() {
       {sim && <FactoryLine processes={details} sim={sim} />}
 
       <div className="grid min-h-44 flex-1 gap-2 lg:grid-cols-[minmax(0,1fr)_20rem]">
-        <div className="grid min-h-0 min-w-0 gap-2 xl:grid-cols-[3fr_2fr]">
-          {details.map((p) => (
-            <LotMatrix key={p.id} process={p} />
-          ))}
-        </div>
+        {sim && <LotMatrix processes={details} lots={sim.lots} />}
         <AlertList processes={details} />
       </div>
     </>

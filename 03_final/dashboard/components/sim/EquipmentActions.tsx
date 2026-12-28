@@ -19,7 +19,7 @@ export default function EquipmentActions({ equipment, process, compact = false }
       </ActionButton>
     );
   }
-  if (!STEPS[stepIndexOf(process, equipment.step)]?.fault) return null;
+  if (!STEPS[stepIndexOf(process, equipment.step)]?.faults.length) return null;
   return (
     <ActionButton key="break" action={breakEquipment.bind(null, id)} label={`${name} 고장 내기`}>
       {compact ? "⚡" : "고장 내기"}

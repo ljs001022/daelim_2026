@@ -16,7 +16,7 @@ export function groupByWafer(process: ProcessDetail): WaferResult[] {
   );
   const wafers = new Map<string, WaferResult>();
 
-  const runs = [...process.runs].sort((a, b) => b.startedAt.getTime() - a.startedAt.getTime());
+  const runs = process.runs.filter((r) => r.current).sort((a, b) => b.startedAt.getTime() - a.startedAt.getTime());
   for (const run of runs) {
     for (const r of run.readings) {
       const parameter = results.get(r.parameterId);
@@ -57,7 +57,7 @@ export function summarize(process: ProcessDetail) {
     total: wafers.length,
     bad: wafers.length - good,
     yieldText: wafers.length > 0 ? `${((good / wafers.length) * 100).toFixed(1)}%` : "-",
-    badLots: new Set(process.alerts.map((a) => a.lotNo)).size,
+    badLots: new Set(process.alerts.filter((a) => a.current).map((a) => a.lotNo)).size,
     running: process.runs.filter((r) => r.endedAt === null).length,
   };
 }
