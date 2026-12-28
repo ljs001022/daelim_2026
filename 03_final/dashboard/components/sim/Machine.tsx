@@ -29,6 +29,9 @@ const ART: Record<string, (props: MachineProps) => ReactNode> = {
   노광: Scanner,
   현상: Developer,
   "무늬 검사": Metrology,
+  식각: Etcher,
+  "감광액 제거": Asher,
+  "깎기 검사": SectionScope,
 };
 
 // 설비 한 대의 단면 그림. 하는 일마다 다르게 움직인다
@@ -452,6 +455,88 @@ function Metrology({ active, progress }: MachineProps) {
             <rect key={x} x={x - 2} y={18} width={5} height={36} className="fill-resist" />
           ))}
           <line x1={136} x2={182} y1={36} y2={36} strokeDasharray="4 2" className="animate-dash stroke-foreground" />
+        </>
+      )}
+      <WaferDots active={active} progress={progress} />
+    </>
+  );
+}
+
+// 진공 챔버에서 플라즈마의 이온이 가려지지 않은 막을 아래로 깎는다
+function Etcher({ active, progress }: MachineProps) {
+  const wafer = (progress * 5) % 1; // 지금 장을 얼마나 깎았는지
+  return (
+    <>
+      <rect x={40} y={8} width={120} height={78} rx={8} className="fill-background stroke-muted" strokeWidth={2} />
+      <path d="M100 0 V12 M66 14 H134" strokeWidth={5} className="stroke-line" />
+      <path d="M160 74 H184 V90" fill="none" strokeWidth={6} className="stroke-line" />
+      {active && (
+        <>
+          <ellipse cx={100} cy={34} rx={50} ry={14} className="animate-glow fill-beam/60" />
+          <ellipse cx={100} cy={34} rx={30} ry={8} className="animate-glow fill-beam" />
+          <Drops xs={[64, 82, 100, 118, 136]} y={44} className="fill-beam" />
+        </>
+      )}
+      <rect x={52} y={76} width={96} height={6} className={active ? "fill-steel" : "fill-line"} />
+      {active &&
+        [54, 72, 90, 108, 126].map((x) => (
+          <g key={x}>
+            <rect x={x} y={68} width={18} height={8} className="fill-oxide-dry" />
+            <rect x={x} y={63} width={11} height={5} className="fill-resist" />
+            <rect x={x + 11} y={68} width={7} height={8 * wafer} className="fill-background" />
+          </g>
+        ))}
+      <WaferDots active={active} progress={progress} y={95} />
+    </>
+  );
+}
+
+// 산소 플라즈마로 남은 감광액을 태워 없앤다
+function Asher({ active, progress }: MachineProps) {
+  return (
+    <>
+      <rect x={44} y={10} width={112} height={74} rx={8} className="fill-background stroke-muted" strokeWidth={2} />
+      <path d="M20 26 H44" strokeWidth={5} className="stroke-line" />
+      <text x={16} y={20} className="fill-muted text-[9px]">
+        O₂
+      </text>
+      {active && <ellipse cx={100} cy={34} rx={44} ry={12} className="animate-glow fill-accent/50" />}
+      <rect x={56} y={72} width={88} height={6} className={active ? "fill-steel" : "fill-line"} />
+      {active &&
+        [60, 78, 96, 114, 132].map((x, i) => (
+          <g key={x}>
+            <rect x={x} y={64} width={9} height={8} className="fill-oxide-dry" />
+            <rect
+              x={x}
+              y={57}
+              width={9}
+              height={7}
+              className="fill-resist transition-opacity duration-[1600ms]"
+              style={{ opacity: 1 - progress }}
+            />
+            <circle cx={x + 4} cy={56} r={2} className="animate-rise fill-resist" style={{ animationDelay: `${i * 0.35}s` }} />
+          </g>
+        ))}
+      <WaferDots active={active} progress={progress} y={95} />
+    </>
+  );
+}
+
+// 깎인 홈의 단면을 크게 비춰 깊이와 옆면을 잰다
+function SectionScope({ active, progress }: MachineProps) {
+  return (
+    <>
+      <ellipse cx={62} cy={66} rx={44} ry={10} className={active ? "fill-steel" : "fill-line"} />
+      <path d="M50 2 H74 V22 L66 32 H58 L50 22 Z" className="fill-line stroke-muted" />
+      {active && <path d="M62 32 L57 66 H67 Z" className="animate-sweep fill-accent/60 [--sweep:26px]" />}
+      <rect x={118} y={10} width={68} height={56} rx={3} className="fill-background stroke-muted" />
+      {active && (
+        <>
+          <rect x={122} y={48} width={60} height={14} className="fill-steel" />
+          {[122, 146, 170].map((x) => (
+            <rect key={x} x={x} y={26} width={12} height={22} className="fill-oxide-dry" />
+          ))}
+          <line x1={120} x2={184} y1={48} y2={48} strokeDasharray="4 2" className="animate-dash stroke-foreground" />
         </>
       )}
       <WaferDots active={active} progress={progress} />

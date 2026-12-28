@@ -1,4 +1,5 @@
 // 시뮬레이션 규칙. DB도 화면도 모르고, 지금 상태를 받아 시간이 지난 뒤의 상태를 계산한다
+import { emptyEtch, type EtchHistory, etchResult, FILM_TARGET, isEtchSignal } from "./etch";
 import {
   oxideThickness,
   type Position,
@@ -45,7 +46,7 @@ export type SimRun = {
   id: number | null; // null이면 이번 계산에서 새로 시작한 작업
   lotNo: string;
   equipmentId: number;
-  recipe: Recipe | null; // 산화 공정의 작업에만 넣는다
+  recipe: Recipe | null; // 산화막 두께에 따라 기준이 다른 산화와 식각의 작업에만 넣는다
   attempt: number; // 몇 번째 재작업인지. 처음이면 0
   startedAt: number;
   done: number; // 가공한 시간 (분). 수리하느라 멈춘 시간은 빠진다
@@ -74,6 +75,8 @@ export type World = {
   runs: SimRun[]; // 끝나지 않은 작업만
   temps: Map<string, TempHistory>; // 로트마다 산화 중에 잰 온도. 산화막 두께를 계산할 때 쓴다
   photo: Map<string, PhotoHistory>; // 로트마다 이번 시도에서 잰 포토 신호
+  oxide: Map<string, number[]>; // 로트마다 웨이퍼별 산화막 두께 (nm). 식각 결과를 계산할 때 쓴다
+  etch: Map<string, EtchHistory>; // 로트마다 식각 중에 잰 신호
 };
 
 const MINUTE = 60_000;
@@ -133,7 +136,7 @@ export function advance(
           id: null,
           lotNo: member.lotNo,
           equipmentId: chosen.id,
-          recipe: step.process === "oxidation" ? member.recipe : null,
+          recipe: step.process === "oxidation" || step.process === "etch" ? member.recipe : null,
           attempt: step.process === "photo" ? member.rework : 0,
           startedAt: world.now,
           done: 0,
@@ -177,6 +180,7 @@ export function advance(
       if (step.inspect === "wafer") inspectWafers(run, lot);
       if (step.inspect === "oxide") inspectOxide(run, lot);
       if (step.inspect === "photo") inspectPhoto(run, lot);
+      if (step.inspect === "etch") inspectEtch(run, lot);
       const failed = step.inspect !== undefined && lot.defect !== null;
       // 포토는 감광액을 벗기고 처음부터 다시 할 수 있다
       if (failed && step.reworkTo && lot.rework < MAX_REWORK) {
@@ -236,6 +240,11 @@ export function advance(
             history[signal.code].push(value);
             world.photo.set(lot.lotNo, history);
           }
+          if (isEtchSignal(signal.code)) {
+            const history = world.etch.get(lot.lotNo) ?? emptyEtch();
+            history[signal.code].push(value);
+            world.etch.set(lot.lotNo, history);
+          }
           if (signal.code === "ox_temp" && phase.kind === "main") {
             const history = world.temps.get(lot.lotNo) ?? emptyHistory();
             history[position as Position].push(value);
@@ -293,6 +302,7 @@ export function advance(
       const error = 1 + (random() * 2 - 1) * 0.003; // 측정 오차 ±0.3%
       return Number((oxideThickness(lot.recipe, t, every) * error).toFixed(1));
     });
+    world.oxide.set(lot.lotNo, values);
     values.forEach((value, i) =>
       readings.push({
         run,
@@ -338,5 +348,31 @@ export function advance(
     if (bad.has("contrast")) lot.defect = "초점 불량";
     else if (bad.has("overlay")) lot.defect = "정렬 불량";
     else if (bad.has("cd")) lot.defect = "굵기 불량";
+  }
+
+  // 산화막 두께와 식각 신호로 웨이퍼마다 깎인 모양을 계산하고, 그 결과로 불량을 정한다
+  function inspectEtch(run: SimRun, lot: SimLot) {
+    const history = world.etch.get(lot.lotNo) ?? emptyEtch();
+    const oxide = world.oxide.get(lot.lotNo) ?? [];
+    const bad = new Set<string>();
+    for (let waferNo = 1; waferNo <= WAFERS_PER_LOT; waferNo++) {
+      const result = etchResult(lot.recipe, oxide[waferNo - 1] ?? FILM_TARGET[lot.recipe], history, waferNo);
+      if (!result) return; // 신호 기록이 없으면 계산할 수 없다
+      const values = [
+        { code: "oxide_left", value: result.left },
+        { code: "si_recess", value: result.recess },
+        { code: "side_angle", value: result.angle + (random() * 2 - 1) * 0.5 },
+      ];
+      for (const { code, value: raw } of values) {
+        const value = Number(raw.toFixed(1));
+        const { lower, upper } = limits.get(code) ??
+          limits.get(limitKey(code, lot.recipe)) ?? { lower: null, upper: null };
+        if ((lower !== null && value < lower) || (upper !== null && value > upper)) bad.add(code);
+        readings.push({ run, code, value, at: world.now, step: STEPS[lot.step].name, waferNo, position: null });
+      }
+    }
+    if (bad.has("oxide_left")) lot.defect = "덜 깎임";
+    else if (bad.has("si_recess")) lot.defect = "너무 깎임";
+    else if (bad.has("side_angle")) lot.defect = "모양 불량";
   }
 }

@@ -1,17 +1,18 @@
 import { Suspense } from "react";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import Notice from "@/components/Notice";
-import PageBar, { Stat } from "@/components/PageBar";
+import { Stat } from "@/components/PageBar";
 import AlertList from "@/components/process/AlertList";
+import EtchTable from "@/components/process/EtchTable";
 import OxideTable from "@/components/process/OxideTable";
 import PhotoTable from "@/components/process/PhotoTable";
 import SignalBoard from "@/components/process/SignalBoard";
 import SpecTable from "@/components/process/SpecTable";
 import WaferTable from "@/components/process/WaferTable";
 import FactoryLine from "@/components/sim/FactoryLine";
-import SimControls from "@/components/sim/SimControls";
 import { PROCESSES } from "@/lib/processes";
-import { getProcessDetail, getSimulation, type ProcessDetail } from "@/lib/queries";
+import { getOxideThickness, getProcessDetail, getSimulation, type ProcessDetail } from "@/lib/queries";
 import { STEPS } from "@/lib/sim/steps";
 import { isAbnormal } from "@/lib/status";
 import { summarize } from "@/lib/wafers";
@@ -37,42 +38,35 @@ async function ProcessContent({ params }: Pick<ProcessPageProps, "params">) {
   const title = `${info.order}. ${info.name}`;
 
   if (!info.ready) {
-    return (
-      <>
-        <PageBar title={title} />
-        <Notice>아직 준비 중인 공정이에요.</Notice>
-      </>
-    );
+    return <Notice>{title}: 아직 준비 중인 공정이에요.</Notice>;
   }
-  return (
-    <Suspense fallback={<PageBar title={title} />}>
-      <ProcessData slug={slug} title={title} />
-    </Suspense>
-  );
+  return <ProcessData slug={slug} title={title} />;
 }
 
-// 위에 공정 흐름, 왼쪽에 큰 차트와 웨이퍼 결과, 오른쪽에 이상 알림과 기준을 둔다
+// 공장 그림 아래에 나오는 공정 하나의 대시보드. 위에 설비 라인, 왼쪽에 큰 차트와 웨이퍼 결과, 오른쪽에 이상 알림과 기준을 둔다
 async function ProcessData({ slug, title }: { slug: string; title: string }) {
-  const [process, sim] = await Promise.all([getProcessDetail(slug), getSimulation()]);
+  const [process, sim, oxide] = await Promise.all([
+    getProcessDetail(slug),
+    getSimulation(),
+    slug === "etch" ? getOxideThickness() : null,
+  ]);
   if (!process) {
-    return (
-      <>
-        <PageBar title={title} />
-        <Notice>DB에 이 공정의 데이터가 없어요. npx prisma db seed로 기본 데이터를 넣어 주세요.</Notice>
-      </>
-    );
+    return <Notice>DB에 이 공정의 데이터가 없어요. npx prisma db seed로 기본 데이터를 넣어 주세요.</Notice>;
   }
 
   const summary = summarize(process);
 
   return (
     <>
-      <PageBar title={title}>
-        {sim && <SimControls sim={sim} />}
+      <header className="flex shrink-0 flex-wrap items-baseline gap-x-6 px-1">
+        <h2 className="font-bold">{title}</h2>
         <Stat label="최근 양품률" value={summary.yieldText} />
         <Stat label="불량 웨이퍼" value={`${summary.bad} / ${summary.total}장`} warn={summary.bad > 0} />
-      </PageBar>
-      {sim && <FactoryLine processes={[process]} sim={sim} />}
+        <Link href="/dashboard" scroll={false} className="ml-auto text-xs text-muted hover:text-accent">
+          ✕ 전체 현황으로
+        </Link>
+      </header>
+      {sim && <FactoryLine process={process} sim={sim} />}
 
       <div className="grid min-h-0 flex-1 gap-2 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="flex min-h-0 min-w-0 flex-col gap-2">
@@ -81,6 +75,8 @@ async function ProcessData({ slug, title }: { slug: string; title: string }) {
             <OxideTable process={process} className="shrink-0 lg:max-h-[35%]" />
           ) : slug === "photo" ? (
             <PhotoTable process={process} className="shrink-0 lg:max-h-[35%]" />
+          ) : oxide ? (
+            <EtchTable process={process} oxide={oxide} className="shrink-0 lg:max-h-[35%]" />
           ) : (
             <WaferTable
               parameters={process.parameters.filter((p) => p.kind === "RESULT")}

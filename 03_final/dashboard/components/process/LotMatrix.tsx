@@ -44,7 +44,7 @@ export default function LotMatrix({ processes, lots, className }: LotMatrixProps
             </tr>
             <tr>
               {columns.map(({ step, index }, c) => (
-                <th key={index} className={`min-w-8 whitespace-normal break-keep px-0.5 pb-1 align-bottom font-normal leading-tight ${first(c) ? "border-l border-line" : ""}`}>
+                <th key={index} className={`min-w-7 whitespace-normal break-keep px-px pb-1 align-bottom font-normal leading-tight ${first(c) ? "border-l border-line" : ""}`}>
                   {step.name}
                 </th>
               ))}
@@ -56,11 +56,11 @@ export default function LotMatrix({ processes, lots, className }: LotMatrixProps
               .slice(0, SHOWN)
               .map((lot) => (
                 <tr key={lot.id} className="border-t border-line">
-                  <th className="px-3 py-1 text-left">
+                  <th className="py-1 pr-1 pl-3 text-left">
                     <LotLink lotNo={lot.lotNo} />
                   </th>
                   <td
-                    className={`px-2 text-left font-bold ${lot.defect ? "text-warn" : lot.status === "DONE" ? "text-accent" : ""}`}
+                    className={`pr-1 pl-2 text-left font-bold ${lot.defect ? "text-warn" : lot.status === "DONE" ? "text-accent" : ""}`}
                   >
                     {lot.defect ?? lotState(lot)}
                   </td>
@@ -70,7 +70,7 @@ export default function LotMatrix({ processes, lots, className }: LotMatrixProps
                       <td
                         key={column.index}
                         title={`${column.step.name}: ${name}`}
-                        className={`px-1 ${first(c) ? "border-l border-line" : ""} ${tone}`}
+                        className={`${first(c) ? "border-l border-line" : ""} ${tone}`}
                       >
                         <span aria-hidden>{text}</span>
                         <span className="sr-only">{name}</span>

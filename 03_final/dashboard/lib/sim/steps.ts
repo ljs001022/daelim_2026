@@ -26,7 +26,7 @@ export type Step = {
   faults: StepFault[]; // 고장의 종류. 비어 있으면 고장 나지 않고, 여러 개면 그중 하나가 난다
   heat?: { minutes: number; every: number; from: number }; // 앞뒤로 데우고 식히는 시간과 시작 온도 (℃)
   capacity?: number; // 한 번에 넣는 로트 수. 없으면 1
-  inspect?: "wafer" | "oxide" | "photo"; // 끝날 때 웨이퍼를 검사한다. 불량이면 로트를 폐기한다
+  inspect?: "wafer" | "oxide" | "photo" | "etch"; // 끝날 때 웨이퍼를 검사한다. 불량이면 로트를 폐기한다
   reworkTo?: string; // 불량이면 폐기하기 전에 이 단계로 돌려보내 다시 한다
 };
 
@@ -148,6 +148,26 @@ export const STEPS: Step[] = [
     inspect: "photo",
     reworkTo: "도포",
   },
+  {
+    // 되돌릴 수 없는 공정이라 불량이면 다시 하지 않고 폐기한다
+    process: "etch",
+    name: "식각",
+    minutes: 50,
+    every: 10,
+    signals: [
+      { code: "rf_power", digits: 0 },
+      { code: "etch_time", digits: 1 },
+      { code: "chamber_pressure", digits: 3 },
+    ],
+    perWafer: true,
+    faults: [
+      { signal: "rf_power", direction: -1, defect: "덜 깎임", result: "oxide_left", label: "출력 약해짐", drift: [3.8, 4.6], measured: true },
+      { signal: "etch_time", direction: 1, defect: "너무 깎임", result: "si_recess", label: "늦게 멈춤", drift: [3.8, 4.8], measured: true },
+      { signal: "chamber_pressure", direction: 1, defect: "모양 불량", result: "side_angle", label: "압력 오름", drift: [2.2, 3], measured: true },
+    ],
+  },
+  { process: "etch", name: "감광액 제거", minutes: 30, every: 30, signals: [], faults: [] },
+  { process: "etch", name: "깎기 검사", minutes: 30, every: 30, signals: [], faults: [], inspect: "etch" },
 ];
 
 // 공정 1의 검사 단계에서 웨이퍼마다 재는 항목과 정상일 때의 값

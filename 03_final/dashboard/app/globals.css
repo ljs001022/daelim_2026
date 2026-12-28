@@ -20,7 +20,7 @@
   --color-oxide-dry: #c79a6b;
   --color-oxide-wet: #6fbf73;
   --color-resist: #d9629c; /* 감광액 */
-  --color-beam: #b18cff; /* 노광기의 자외선 */
+  --color-beam: #b18cff; /* 노광기의 자외선, 식각 플라즈마 */
 
   /* 설비 그림의 움직임 */
   --animate-belt: belt 0.9s linear infinite;

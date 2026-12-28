@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { connection } from "next/server";
 import type { Parameter, Reading } from "@/lib/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
@@ -18,8 +19,9 @@ function uniformityOf(readings: Reading[], parameters: Parameter[]): Reading[] {
 }
 
 // 공정 하나의 설비, 기준, 작업, 측정값을 읽고 이상 목록을 만든다.
-// DB가 멀리 있어서 서로 기다릴 필요가 없는 조회는 동시에 보낸다
-export async function getProcessDetail(slug: string) {
+// DB가 멀리 있어서 서로 기다릴 필요가 없는 조회는 동시에 보낸다.
+// 공장 그림과 아래 화면이 같은 값을 쓰므로, 요청 하나에서는 한 번만 읽는다 (cache)
+export const getProcessDetail = cache(async (slug: string) => {
   await connection(); // 빌드할 때가 아니라 화면을 열 때마다 DB를 읽는다
 
   const [process, parameters, equipmentRows, latestRuns, reworked] = await Promise.all([
@@ -92,18 +94,30 @@ export async function getProcessDetail(slug: string) {
     .sort((a, b) => b.firstAt.getTime() - a.firstAt.getTime());
 
   return { ...process, parameters, equipment, runs, alerts };
-}
+});
 
 export type ProcessDetail = NonNullable<Awaited<ReturnType<typeof getProcessDetail>>>;
 
 // 시뮬레이션 상태와 지금까지 투입한 로트
-export async function getSimulation() {
+export const getSimulation = cache(async () => {
   await connection();
   const [sim, lots] = await Promise.all([
     prisma.simulation.findUnique({ where: { id: 1 } }),
     prisma.lot.findMany({ orderBy: { id: "asc" } }),
   ]);
   return sim && { ...sim, lots };
+});
+
+// 최근 로트의 웨이퍼별 산화막 두께. 식각 화면에서 앞 공정의 결과를 함께 보여 줄 때 쓴다
+export async function getOxideThickness() {
+  await connection();
+  const readings = await prisma.reading.findMany({
+    where: { parameter: { code: "ox_thickness" }, waferNo: { not: null } },
+    orderBy: { id: "desc" },
+    take: 200, // 로트 40개 분량
+    select: { value: true, waferNo: true, run: { select: { lotNo: true } } },
+  });
+  return new Map(readings.map((r) => [`${r.run.lotNo}-${r.waferNo}`, r.value]));
 }
 
 export type SimulationDetail = NonNullable<Awaited<ReturnType<typeof getSimulation>>>;

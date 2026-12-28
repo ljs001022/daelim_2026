@@ -34,6 +34,9 @@ export default function AlertList({ processes, className }: AlertListProps) {
                 <span className="text-xs text-muted">
                   {e.status === "FAULT" ? (e.faultName === "고장" ? "고장 · 지나면 불량" : e.faultName) : "수리 중 · 멈춤"}
                   {e.statusSince && ` · ${formatTime(e.statusSince)}`}
+                  {e.status === "FAULT" && e.slug === "etch" && (
+                    <strong className="block text-warn">되돌릴 수 없음 · 지나면 폐기</strong>
+                  )}
                 </span>
               </span>
               <EquipmentActions equipment={e} process={e.slug} />

@@ -5,6 +5,7 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient, type Prisma } from "../lib/generated/prisma/client";
 import { PROCESSES } from "../lib/processes";
 import { START_TIME } from "../lib/sim/steps";
+import { etchEquipment, etchParameters } from "./etch";
 import { oxidationEquipment, oxidationParameters } from "./oxidation";
 import { photoEquipment, photoParameters } from "./photo";
 
@@ -49,6 +50,7 @@ async function main() {
           ...waferEquipment.map((e) => ({ ...e, processId: id("wafer") })),
           ...oxidationEquipment.map((e) => ({ ...e, processId: id("oxidation") })),
           ...photoEquipment.map((e) => ({ ...e, processId: id("photo") })),
+          ...etchEquipment.map((e) => ({ ...e, processId: id("etch") })),
         ],
       });
       await tx.parameter.createMany({
@@ -56,12 +58,13 @@ async function main() {
           ...waferParameters.map((p) => ({ ...p, processId: id("wafer") })),
           ...oxidationParameters.map((p) => ({ ...p, processId: id("oxidation") })),
           ...photoParameters.map((p) => ({ ...p, processId: id("photo") })),
+          ...etchParameters.map((p) => ({ ...p, processId: id("etch") })),
         ],
       });
     },
     { timeout: 60_000 },
   );
-  console.log(`공정 ${PROCESSES.length}개와 웨이퍼 제조, 산화, 포토의 설비와 기준값을 넣었습니다.`);
+  console.log(`공정 ${PROCESSES.length}개와 웨이퍼 제조, 산화, 포토, 식각의 설비와 기준값을 넣었습니다.`);
 }
 
 main()
