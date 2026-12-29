@@ -1,5 +1,7 @@
 // 시뮬레이션 규칙. DB도 화면도 모르고, 지금 상태를 받아 시간이 지난 뒤의 상태를 계산한다
+import { DEPOSITION_SIGNALS, depositionResult, FILM_THICKNESS } from "./deposition";
 import { emptyEtch, type EtchHistory, etchResult, FILM_TARGET, isEtchSignal } from "./etch";
+import { METAL_SIGNALS, metalResult } from "./metal";
 import {
   oxideThickness,
   type Position,
@@ -77,9 +79,12 @@ export type World = {
   photo: Map<string, PhotoHistory>; // 로트마다 이번 시도에서 잰 포토 신호
   oxide: Map<string, number[]>; // 로트마다 웨이퍼별 산화막 두께 (nm). 식각 결과를 계산할 때 쓴다
   etch: Map<string, EtchHistory>; // 로트마다 식각 중에 잰 신호
+  film: Map<string, number[]>; // 로트마다 웨이퍼별로 증착한 막의 두께 (nm). 배선의 홈 깊이로 쓴다
+  signals: Map<string, Record<string, number[]>>; // 로트마다 증착·이온주입과 금속 배선에서 잰 신호. 웨이퍼 순서대로 하나씩
 };
 
 const MINUTE = 60_000;
+const KEPT_SIGNALS = new Set([...DEPOSITION_SIGNALS, ...METAL_SIGNALS]); // world.signals에 모아 두는 신호
 
 // world를 minutes만큼 앞으로 보낸다. 그동안 생긴 측정값과 고장·수리 완료 기록을 돌려준다
 export function advance(
@@ -181,6 +186,8 @@ export function advance(
       if (step.inspect === "oxide") inspectOxide(run, lot);
       if (step.inspect === "photo") inspectPhoto(run, lot);
       if (step.inspect === "etch") inspectEtch(run, lot);
+      if (step.inspect === "deposition") inspectDeposition(run, lot);
+      if (step.inspect === "metal") inspectMetal(run, lot);
       const failed = step.inspect !== undefined && lot.defect !== null;
       // 포토는 감광액을 벗기고 처음부터 다시 할 수 있다
       if (failed && step.reworkTo && lot.rework < MAX_REWORK) {
@@ -239,6 +246,11 @@ export function advance(
             const history = world.photo.get(lot.lotNo) ?? emptyPhoto();
             history[signal.code].push(value);
             world.photo.set(lot.lotNo, history);
+          }
+          if (KEPT_SIGNALS.has(signal.code)) {
+            const history = world.signals.get(lot.lotNo) ?? {};
+            (history[signal.code] ??= []).push(value);
+            world.signals.set(lot.lotNo, history);
           }
           if (isEtchSignal(signal.code)) {
             const history = world.etch.get(lot.lotNo) ?? emptyEtch();
@@ -374,5 +386,64 @@ export function advance(
     if (bad.has("oxide_left")) lot.defect = "덜 깎임";
     else if (bad.has("si_recess")) lot.defect = "너무 깎임";
     else if (bad.has("side_angle")) lot.defect = "모양 불량";
+  }
+
+  // 이 웨이퍼를 가공할 때 잰 신호. 기록이 빠졌으면 레시피 값으로 본다
+  function signalOf(lot: SimLot, waferNo: number) {
+    return (code: string) => {
+      const values = world.signals.get(lot.lotNo)?.[code];
+      return values?.[waferNo - 1] ?? values?.at(-1) ?? limits.get(code)?.target ?? 0;
+    };
+  }
+
+  // 웨이퍼 한 장의 결과를 적고, 기준을 벗어난 항목을 돌려준다
+  function record(run: SimRun, lot: SimLot, waferNo: number, values: Record<string, number>) {
+    return Object.entries(values).flatMap(([code, raw]) => {
+      const value = Number(raw.toFixed(1));
+      readings.push({ run, code, value, at: world.now, step: STEPS[lot.step].name, waferNo, position: null });
+      const { lower, upper } = limits.get(code) ?? { lower: null, upper: null };
+      return (lower !== null && value < lower) || (upper !== null && value > upper) ? [code] : [];
+    });
+  }
+
+  function inspectDeposition(run: SimRun, lot: SimLot) {
+    const film: number[] = [];
+    const bad = new Set<string>();
+    for (let waferNo = 1; waferNo <= WAFERS_PER_LOT; waferNo++) {
+      const result = depositionResult(signalOf(lot, waferNo));
+      const error = () => 1 + (random() * 2 - 1) * 0.01; // 측정 오차 ±1%
+      const thickness = Number((result.thickness * error()).toFixed(1));
+      film.push(thickness);
+      const out = record(run, lot, waferNo, {
+        film_thickness: thickness,
+        film_uniformity: result.uneven,
+        gap_fill: result.fill,
+        implant_depth: result.depth * error(),
+        sheet_resistance: result.resistance * error(),
+      });
+      for (const code of out) bad.add(code);
+    }
+    world.film.set(lot.lotNo, film);
+    if (bad.has("gap_fill")) lot.defect = "빈틈";
+    else if (bad.has("film_uniformity") || bad.has("film_thickness")) lot.defect = "두께 불균일";
+    else if (bad.size > 0) lot.defect = "이온주입 불량";
+  }
+
+  function inspectMetal(run: SimRun, lot: SimLot) {
+    const film = world.film.get(lot.lotNo) ?? [];
+    const bad = new Set<string>();
+    for (let waferNo = 1; waferNo <= WAFERS_PER_LOT; waferNo++) {
+      const result = metalResult(film[waferNo - 1] ?? FILM_THICKNESS, signalOf(lot, waferNo));
+      const out = record(run, lot, waferNo, {
+        copper_left: result.left,
+        copper_fill: result.fill,
+        copper_void: result.hollow,
+        line_resistance: result.resistance,
+      });
+      for (const code of out) bad.add(code);
+    }
+    if (bad.has("copper_left")) lot.defect = "붙음";
+    else if (bad.has("copper_void")) lot.defect = "배선 빈틈";
+    else if (bad.size > 0) lot.defect = "끊김";
   }
 }

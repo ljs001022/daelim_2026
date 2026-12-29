@@ -99,7 +99,7 @@ function RoomView({ room, last, lots }: { room: Room; last: boolean; lots: Lots 
             <strong className="text-sm">{title}</strong>
             {broken.length > 0 ? (
               <strong className={`truncate ${faults.length > 0 ? "text-warn" : "text-muted"}`}>
-                {faults.length > 0 ? `⚠ ${faults[0].name} 고장` : `🔧 ${broken[0].name} 수리 중`}
+                {faults.length > 0 ? `⚠ 고장 ${faults.length}대` : "🔧 수리 중"}
               </strong>
             ) : (
               inside > 0 && <span className="text-muted">로트 {inside}개</span>
@@ -130,7 +130,7 @@ function RoomView({ room, last, lots }: { room: Room; last: boolean; lots: Lots 
         </div>
       )}
       {detail && <Lane active={inside > 0} reverse={backward(room)} />}
-      {!last && <Door room={room} />}
+      <Door room={room} last={last} />
     </div>
   );
 }
@@ -146,10 +146,10 @@ function Lane({ active, reverse }: { active: boolean; reverse: boolean }) {
   );
 }
 
-// 다음 구역으로 나가는 문
-function Door({ room }: { room: Room }) {
+// 다음 구역으로 나가는 문. 마지막 구역의 문은 건물 밖으로 이어진다
+function Door({ room, last }: { room: Room; last: boolean }) {
   const down = !backward(room) && room.column === COLUMNS - 1;
-  const place = down ? "-bottom-2 right-3 h-3.5 w-9" : `bottom-1.5 h-8 w-3.5 ${backward(room) ? "-left-2" : "-right-2"}`;
+  const place = down ? "-bottom-2 right-3 h-3.5 w-9" : `bottom-1.5 h-8 w-3.5 ${last ? "left-0" : backward(room) ? "-left-2" : "-right-2"}`;
   return (
     <span
       aria-hidden

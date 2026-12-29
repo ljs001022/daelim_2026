@@ -36,7 +36,7 @@ export default function FactoryLine({ process, sim }: { process: ProcessDetail; 
           </div>
         ))}
         <div className="flex flex-col justify-center gap-0.5 border-l border-line px-2">
-          <p className="text-muted">{next ? `${next.name}로 ▸` : "완료"}</p>
+          <p className="break-keep text-muted">{next ? `▸ ${next.name}` : "완료"}</p>
           <p className="font-bold text-accent">양품 {results.filter((r) => r === "GOOD").length}</p>
           <p className={`font-bold ${results.includes("BAD") ? "text-warn" : "text-muted"}`}>
             불량 {results.filter((r) => r === "BAD").length}

@@ -108,11 +108,11 @@ export const getSimulation = cache(async () => {
   return sim && { ...sim, lots };
 });
 
-// 최근 로트의 웨이퍼별 산화막 두께. 식각 화면에서 앞 공정의 결과를 함께 보여 줄 때 쓴다
-export async function getOxideThickness() {
+// 최근 로트의 웨이퍼별 측정값 (예: 산화막 두께). 앞 공정의 결과를 다음 공정 화면에 함께 보여 줄 때 쓴다
+export async function getWaferValues(code: string) {
   await connection();
   const readings = await prisma.reading.findMany({
-    where: { parameter: { code: "ox_thickness" }, waferNo: { not: null } },
+    where: { parameter: { code }, waferNo: { not: null } },
     orderBy: { id: "desc" },
     take: 200, // 로트 40개 분량
     select: { value: true, waferNo: true, run: { select: { lotNo: true } } },

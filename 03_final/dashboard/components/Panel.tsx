@@ -16,7 +16,7 @@ export default function Panel({ title, note, warn = false, className = "", child
         {title}
         {note && <span className="truncate text-xs font-normal text-muted">{note}</span>}
       </h2>
-      <div className="min-h-0 flex-1 overflow-auto">{children}</div>
+      <div className="relative min-h-0 flex-1 overflow-auto">{children}</div>
     </section>
   );
 }

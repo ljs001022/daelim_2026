@@ -26,7 +26,7 @@ export type Step = {
   faults: StepFault[]; // 고장의 종류. 비어 있으면 고장 나지 않고, 여러 개면 그중 하나가 난다
   heat?: { minutes: number; every: number; from: number }; // 앞뒤로 데우고 식히는 시간과 시작 온도 (℃)
   capacity?: number; // 한 번에 넣는 로트 수. 없으면 1
-  inspect?: "wafer" | "oxide" | "photo" | "etch"; // 끝날 때 웨이퍼를 검사한다. 불량이면 로트를 폐기한다
+  inspect?: "wafer" | "oxide" | "photo" | "etch" | "deposition" | "metal"; // 끝날 때 웨이퍼를 검사한다. 불량이면 로트를 폐기한다
   reworkTo?: string; // 불량이면 폐기하기 전에 이 단계로 돌려보내 다시 한다
 };
 
@@ -168,6 +168,83 @@ export const STEPS: Step[] = [
   },
   { process: "etch", name: "감광액 제거", minutes: 30, every: 30, signals: [], faults: [] },
   { process: "etch", name: "깎기 검사", minutes: 30, every: 30, signals: [], faults: [], inspect: "etch" },
+  {
+    process: "deposition",
+    name: "증착",
+    minutes: 50,
+    every: 10,
+    signals: [
+      { code: "heater_gap", digits: 1 },
+      { code: "dep_pressure", digits: 0 },
+    ],
+    perWafer: true,
+    faults: [
+      { signal: "heater_gap", direction: 1, defect: "두께 불균일", result: "film_uniformity", label: "히터 온도 차 커짐", drift: [1.6, 2.4], measured: true },
+      { signal: "dep_pressure", direction: 1, defect: "빈틈", result: "gap_fill", label: "압력 오름", drift: [3, 4], measured: true },
+    ],
+  },
+  {
+    process: "deposition",
+    name: "이온주입",
+    minutes: 50,
+    every: 10,
+    signals: [
+      { code: "ion_dose", digits: 3 },
+      { code: "ion_energy", digits: 1 },
+    ],
+    perWafer: true,
+    faults: [
+      { signal: "ion_dose", direction: -1, defect: "이온주입 불량", result: "sheet_resistance", label: "이온 양 줄어듦", drift: [3, 4], measured: true },
+      { signal: "ion_energy", direction: 1, defect: "이온주입 불량", result: "implant_depth", label: "쏘는 힘 세짐", drift: [3, 4], measured: true },
+    ],
+  },
+  {
+    process: "deposition",
+    name: "열처리",
+    minutes: 50,
+    every: 10,
+    signals: [{ code: "anneal_temp", digits: 0 }],
+    perWafer: true,
+    faults: [
+      { signal: "anneal_temp", direction: -1, defect: "이온주입 불량", result: "sheet_resistance", label: "온도 떨어짐", drift: [3, 4.5], measured: true },
+    ],
+  },
+  // 이온주입은 겉모습이 바뀌지 않아서, 전기가 얼마나 통하는지(면저항)로 확인한다
+  { process: "deposition", name: "막·저항 검사", minutes: 30, every: 30, signals: [], faults: [], inspect: "deposition" },
+  {
+    process: "metal",
+    name: "막 입히기",
+    minutes: 50,
+    every: 10,
+    signals: [{ code: "seed_thickness", digits: 0 }],
+    perWafer: true,
+    faults: [
+      { signal: "seed_thickness", direction: -1, defect: "배선 빈틈", result: "copper_void", label: "씨앗층 얇아짐", drift: [4, 5], measured: true },
+    ],
+  },
+  {
+    process: "metal",
+    name: "구리 채우기",
+    minutes: 50,
+    every: 10,
+    signals: [{ code: "plating_current", digits: 2 }],
+    perWafer: true,
+    faults: [
+      { signal: "plating_current", direction: -1, defect: "끊김", result: "copper_fill", label: "전류 떨어짐", drift: [9, 10.5], measured: true },
+    ],
+  },
+  {
+    process: "metal",
+    name: "구리 갈기",
+    minutes: 50,
+    every: 10,
+    signals: [{ code: "polish_pressure_cu", digits: 2 }],
+    perWafer: true,
+    faults: [
+      { signal: "polish_pressure_cu", direction: -1, defect: "붙음", result: "copper_left", label: "압력 떨어짐", drift: [9.2, 10.5], measured: true },
+    ],
+  },
+  { process: "metal", name: "배선 검사", minutes: 30, every: 30, signals: [], faults: [], inspect: "metal" },
 ];
 
 // 공정 1의 검사 단계에서 웨이퍼마다 재는 항목과 정상일 때의 값

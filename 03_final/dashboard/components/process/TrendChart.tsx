@@ -75,6 +75,23 @@ export default function TrendChart({ title, unit, step, note, lower, upper, seri
   const newestAbnormal = series.filter((s) => s.abnormal).at(-1); // 축의 값 표시는 겹치지 않게 최근 로트만
   const activeMinute = active === null ? null : minutes[active];
 
+  // 위쪽 값 목록은 한 줄만 쓴다. 이상이 있는 선, 최근 선부터 들어가는 만큼 적고 나머지는 개수만 알린다
+  const shortName = (name: string) => name.replace("LOT-", "");
+  const listed = [...series].reverse().sort((a, b) => Number(b.abnormal) - Number(a.abnormal));
+  const longest = Math.max(...series.flatMap((s) => s.points.map((p) => shortName(s.lotNo).length + String(p.value).length)));
+  const room = Math.max(1, Math.floor((w - (note ? 290 : 120)) / (42 + longest * 8)));
+
+  // 선 끝의 이름은 최근 로트부터 적고, 앞서 적은 이름과 겹치면 뺀다
+  const labels: { lotNo: string; y: number }[] = [];
+  for (const s of [...series].reverse()) {
+    const last = s.points.at(-1);
+    if (!s.abnormal || !last) continue;
+    const at = Math.max(PAD.top, y(last.value) - 9);
+    if (labels.every((l) => Math.abs(l.y - at) >= 13)) labels.push({ lotNo: s.lotNo, y: at });
+  }
+  // 차트가 낮아 하한 글자가 시간축의 첫 글자(시작)와 겹치면 첫 글자를 뺀다
+  const startShown = lower === null || y(lower) + 16 < bottom;
+
   function onPointerMove(event: PointerEvent<SVGSVGElement>) {
     const px = event.clientX - event.currentTarget.getBoundingClientRect().left;
     let nearest = 0;
@@ -94,10 +111,10 @@ export default function TrendChart({ title, unit, step, note, lower, upper, seri
   return (
     <div className="flex h-full min-h-0 flex-col">
       {/* 주식 차트의 시세 줄처럼, 가리킨 시점의 값을 위쪽 한 줄에 보여 준다 */}
-      <p className="flex shrink-0 flex-wrap gap-x-4 px-3 pt-2 text-xs tabular-nums">
-        <span className="w-16 text-muted">{activeMinute === null ? "마지막 값" : `${activeMinute}분 뒤`}</span>
+      <p className="flex shrink-0 gap-x-4 overflow-hidden whitespace-nowrap px-3 pt-1.5 text-xs tabular-nums">
+        <span className="shrink-0 text-muted">{activeMinute === null ? "마지막 값" : `${activeMinute}분 뒤`}</span>
         {note && <span>{note}</span>}
-        {series.map((s) => {
+        {listed.slice(0, room).map((s) => {
           const point =
             activeMinute === null
               ? s.points.at(-1)
@@ -107,11 +124,16 @@ export default function TrendChart({ title, unit, step, note, lower, upper, seri
               <svg viewBox="0 0 24 4" className="h-1 w-6" aria-hidden>
                 <line x2={24} y1={2} y2={2} strokeWidth={2} strokeDasharray={s.dash} className={s.abnormal ? "stroke-warn" : "stroke-muted"} />
               </svg>
-              <span className="text-muted">{s.lotNo}</span>
-              <strong>{point ? `${point.value}${unit}` : "-"}</strong>
+              <span className="text-muted">{shortName(s.lotNo)}</span>
+              <strong>{point?.value ?? "-"}</strong>
             </span>
           );
         })}
+        {listed.length > room && (
+          <span className="text-muted" title="표 버튼을 누르면 모두 볼 수 있어요">
+            외 {listed.length - room}개
+          </span>
+        )}
       </p>
 
       <div ref={boxRef} className="relative min-h-0 flex-1">
@@ -146,7 +168,7 @@ export default function TrendChart({ title, unit, step, note, lower, upper, seri
             <g key={t}>
               <line x1={x(t)} x2={x(t)} y1={PAD.top} y2={bottom} className="stroke-line" />
               <text x={x(t)} y={h - 7} textAnchor={t === 0 ? "start" : "middle"} className="fill-muted">
-                {t === 0 ? `${step} 시작` : `${t}분`}
+                {t > 0 ? `${t}분` : startShown && `${step} 시작`}
               </text>
             </g>
           ))}
@@ -206,14 +228,13 @@ export default function TrendChart({ title, unit, step, note, lower, upper, seri
                   )}
                   {s.abnormal && (
                     <>
-                      <text
-                        x={x(last.minute)}
-                        y={y(last.value) - 9}
-                        textAnchor="end"
-                        className="fill-foreground font-bold"
-                      >
-                        {s.lotNo}
-                      </text>
+                      {labels
+                        .filter((l) => l.lotNo === s.lotNo)
+                        .map((l) => (
+                          <text key={l.lotNo} x={x(last.minute)} y={l.y} textAnchor="end" className="fill-foreground font-bold">
+                            {s.lotNo}
+                          </text>
+                        ))}
                       {s === newestAbnormal && (
                         <>
                           <rect x={right + 1} y={y(last.value) - 9} width={PAD.right - 4} height={18} rx={2} className="fill-warn" />

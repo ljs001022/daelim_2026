@@ -4,7 +4,9 @@ import { refresh } from "next/cache";
 import type { Prisma } from "@/lib/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { advance, emptyHistory, type Limits, limitKey, type World } from "@/lib/sim/engine";
+import { DEPOSITION_SIGNALS } from "@/lib/sim/deposition";
 import { emptyEtch, ETCH_SIGNALS, isEtchSignal } from "@/lib/sim/etch";
+import { METAL_SIGNALS } from "@/lib/sim/metal";
 import { POSITIONS } from "@/lib/sim/oxide";
 import { emptyPhoto, isPhotoSignal, PHOTO_SIGNALS } from "@/lib/sim/photo";
 import {
@@ -84,7 +86,12 @@ async function advanceTime(
   // 할 일이 없으면 시계도 멈춘다
   if (lots.length === 0 && !equipment.some((e) => e.status === "REPAIR")) return false;
 
-  const [temps, photo, { oxide, etch }] = await Promise.all([readTemps(lots), readPhoto(lots), readEtch(lots)]);
+  const [temps, photo, { oxide, etch }, { film, signals }] = await Promise.all([
+    readTemps(lots),
+    readPhoto(lots),
+    readEtch(lots),
+    readLate(lots),
+  ]);
   const world: World = {
     now: sim.now.getTime(),
     equipment: equipment
@@ -119,6 +126,8 @@ async function advanceTime(
     photo,
     oxide,
     etch,
+    film,
+    signals,
   };
   const before = new Map(world.lots.map((l) => [l.id, { ...l }]));
   const limits = new Map<string, Limits>(parameters.map((p) => [limitKey(p.code, p.recipe), p]));
@@ -297,6 +306,37 @@ async function readEtch(lots: { lotNo: string; step: number }[]): Promise<Pick<W
   return { oxide, etch };
 }
 
+// 증착·이온주입이나 금속 배선 중인 로트의 신호와 막 두께. 두 공정의 검사에서 결과를 계산할 때 쓴다
+async function readLate(lots: { lotNo: string; step: number }[]): Promise<Pick<World, "film" | "signals">> {
+  const lotNos = lots
+    .filter((l) => ["deposition", "metal"].includes(STEPS[l.step]?.process))
+    .map((l) => l.lotNo);
+  const film: World["film"] = new Map();
+  const signals: World["signals"] = new Map();
+  if (lotNos.length === 0) return { film, signals };
+
+  const readings = await prisma.reading.findMany({
+    where: {
+      parameter: { code: { in: ["film_thickness", ...DEPOSITION_SIGNALS, ...METAL_SIGNALS] } },
+      run: { lotNo: { in: lotNos } },
+      waferNo: { not: null },
+    },
+    select: { value: true, waferNo: true, parameter: { select: { code: true } }, run: { select: { lotNo: true } } },
+  });
+  for (const { value, waferNo, parameter, run } of readings) {
+    if (parameter.code === "film_thickness") {
+      const thickness = film.get(run.lotNo) ?? [];
+      thickness[waferNo! - 1] = value;
+      film.set(run.lotNo, thickness);
+    } else {
+      const history = signals.get(run.lotNo) ?? {};
+      (history[parameter.code] ??= [])[waferNo! - 1] = value;
+      signals.set(run.lotNo, history);
+    }
+  }
+  return { film, signals };
+}
+
 // 재료 투입: 새 로트를 첫 단계 앞에 세운다. 산화 방식은 이때 정한다
 export async function addLot(recipe: Recipe): Promise<string | null> {
   if (!Object.hasOwn(RECIPE_NAMES, recipe)) return "잘못된 요청이에요.";
@@ -343,7 +383,7 @@ export async function breakEquipment(id: number): Promise<string | null> {
         data: { status: "FAULT", statusSince: sim.now, faultSignal: fault.signal },
       });
       await tx.fault.create({ data: { equipmentId: id, startedAt: sim.now } });
-      // 지금 이 설비 안에 있는 로트는 바로 불량이 된다. 확산로, 포토, 식각 설비는 검사한 뒤에 정한다
+      // 지금 이 설비 안에 있는 로트는 바로 불량이 된다. 확산로와 그 뒤 공정의 설비는 검사한 뒤에 정한다
       if (fault.measured) return;
       await tx.lot.updateMany({
         where: { lotNo: { in: equipment.runs.map((r) => r.lotNo) }, defect: null, status: "PROCESSING" },

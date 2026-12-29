@@ -22,6 +22,9 @@
   --color-resist: #d9629c; /* 감광액 */
   --color-beam: #b18cff; /* 노광기의 자외선, 식각 플라즈마 */
 
+  --color-film: #7f9fd6; /* 증착한 절연막 */
+  --color-copper: #d08a4e; /* 구리 */
+
   /* 설비 그림의 움직임 */
   --animate-belt: belt 0.9s linear infinite;
   --animate-dash: dash 0.5s linear infinite;
@@ -55,7 +58,7 @@
   }
   @keyframes gas {
     85% { opacity: 1; }
-    to { transform: translateX(174px); opacity: 0; }
+    to { transform: translateX(var(--gas, 174px)); opacity: 0; }
   }
   @keyframes smoke {
     from { opacity: 0.6; }

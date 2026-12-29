@@ -32,6 +32,14 @@ const ART: Record<string, (props: MachineProps) => ReactNode> = {
   식각: Etcher,
   "감광액 제거": Asher,
   "깎기 검사": SectionScope,
+  증착: Depositor,
+  이온주입: Implanter,
+  열처리: Annealer,
+  "막·저항 검사": Prober,
+  "막 입히기": Sputter,
+  "구리 채우기": Plater,
+  "구리 갈기": Polisher,
+  "배선 검사": LineInspector,
 };
 
 // 설비 한 대의 단면 그림. 하는 일마다 다르게 움직인다
@@ -542,6 +550,151 @@ function SectionScope({ active, progress }: MachineProps) {
       <WaferDots active={active} progress={progress} />
     </>
   );
+}
+
+// 위에서 가스를 뿌려 웨이퍼에 막을 쌓는다. 한 장마다 막이 두꺼워진다
+function Depositor({ active, progress }: MachineProps) {
+  const film = (progress * 5) % 1;
+  return (
+    <>
+      <rect x={40} y={8} width={120} height={78} rx={8} className="fill-background stroke-muted" strokeWidth={2} />
+      <path d="M100 0 V14" strokeWidth={5} className="stroke-line" />
+      <rect x={58} y={14} width={84} height={9} rx={2} className="fill-line stroke-muted" />
+      {active && <Drops xs={[66, 80, 94, 108, 122, 136]} y={28} className="fill-film" />}
+      {active && <rect x={56} y={68 - 10 * film} width={88} height={10 * film} className="fill-film" />}
+      <rect x={56} y={68} width={88} height={5} className={active ? "fill-steel" : "fill-line"} />
+      <rect x={50} y={74} width={100} height={6} rx={2} className={active ? "animate-glow fill-heat" : "fill-line"} />
+      <WaferDots active={active} progress={progress} y={95} />
+    </>
+  );
+}
+
+// 이온을 빠르게 쏘아 웨이퍼를 훑으며 넣는다
+function Implanter({ active, progress }: MachineProps) {
+  return (
+    <>
+      <rect x={6} y={30} width={34} height={36} rx={4} className="fill-line stroke-muted" />
+      <path d="M40 40 H110 M40 56 H110" strokeWidth={3} className="stroke-line" />
+      <path d="M62 30 V66 M80 30 V66" strokeWidth={6} className={active ? "animate-glow stroke-beam" : "stroke-line"} />
+      {active && (
+        <>
+          <line x1={40} x2={146} y1={48} y2={48} strokeWidth={4} strokeDasharray="6 6" className="animate-dash stroke-beam" />
+          {[0, 1, 2].map((i) => (
+            <circle key={i} cx={30} cy={48} r={3} className="animate-gas fill-foreground [--gas:120px]" style={{ animationDelay: `${i * 0.7}s` }} />
+          ))}
+        </>
+      )}
+      <rect x={120} y={8} width={70} height={78} rx={6} fill="none" className="stroke-muted" strokeWidth={2} />
+      <ellipse cx={156} cy={48} rx={9} ry={32} className={active ? "fill-steel" : "fill-line"} />
+      <WaferDots active={active} progress={progress} y={95} />
+    </>
+  );
+}
+
+// 램프로 짧고 뜨겁게 달궈, 흐트러진 원자를 제자리로 돌린다
+function Annealer({ active, progress }: MachineProps) {
+  return (
+    <>
+      <rect x={40} y={8} width={120} height={78} rx={8} className="fill-background stroke-muted" strokeWidth={2} />
+      {[56, 74, 92, 110, 128].map((x) => (
+        <rect key={x} x={x} y={14} width={14} height={7} rx={3} className={active ? "animate-glow fill-heat" : "fill-line"} />
+      ))}
+      {active && <path d="M54 24 H146 L138 60 H62 Z" className="animate-glow fill-heat/30" />}
+      <ellipse cx={100} cy={66} rx={44} ry={8} className={active ? "fill-heat" : "fill-line"} />
+      <path d="M72 74 V82 M128 74 V82" strokeWidth={4} className="stroke-line" />
+      <WaferDots active={active} progress={progress} y={95} />
+    </>
+  );
+}
+
+// 바늘 네 개를 대고 전기를 흘려, 겉으로 보이지 않는 이온의 양을 저항으로 잰다
+function Prober({ active, progress }: MachineProps) {
+  return (
+    <>
+      <ellipse cx={80} cy={70} rx={62} ry={12} className={active ? "fill-steel" : "fill-line"} />
+      <g className={active ? "animate-sweep [--sweep:22px]" : ""}>
+        <rect x={58} y={10} width={44} height={16} rx={3} className="fill-line stroke-muted" />
+        {[64, 75, 86, 97].map((x) => (
+          <path key={x} d={`M${x - 1.5} 26 H${x + 1.5} L${x} ${active ? 66 : 50} Z`} className="fill-muted" />
+        ))}
+        {active && <path d="M64 66 Q80 80 97 66" fill="none" strokeWidth={2} strokeDasharray="4 3" className="animate-dash stroke-accent" />}
+      </g>
+      <rect x={150} y={16} width={42} height={28} rx={3} className="fill-background stroke-muted" />
+      <text x={171} y={36} textAnchor="middle" className={`text-[15px] font-bold ${active ? "animate-glow fill-accent" : "fill-line"}`}>
+        Ω
+      </text>
+      <WaferDots active={active} progress={progress} />
+    </>
+  );
+}
+
+// 구리 덩어리에서 알갱이를 떼어 내, 홈의 벽을 따라 얇은 막을 입힌다
+function Sputter({ active, progress }: MachineProps) {
+  return (
+    <>
+      <rect x={40} y={8} width={120} height={78} rx={8} className="fill-background stroke-muted" strokeWidth={2} />
+      <rect x={60} y={14} width={80} height={9} rx={2} className={active ? "fill-copper" : "fill-line"} />
+      {active && <Drops xs={[68, 84, 100, 116, 132]} y={30} className="fill-copper" />}
+      <Trenches active={active} />
+      {active && (
+        <path
+          d="M56 60 H66 V74 H80 V60 H93 V74 H107 V60 H120 V74 H134 V60 H144"
+          fill="none"
+          strokeWidth={2.5}
+          className="stroke-copper transition-opacity duration-[1600ms]"
+          style={{ opacity: 0.3 + 0.7 * progress }}
+        />
+      )}
+      <WaferDots active={active} progress={progress} y={95} />
+    </>
+  );
+}
+
+// 도금액에 담그고 전류를 흘려, 홈을 구리로 채운다
+function Plater({ active, progress }: MachineProps) {
+  const filled = 14 * ((progress * 5) % 1);
+  return (
+    <>
+      <path d="M36 18 V86 H164 V18" fill="none" strokeWidth={4} strokeLinejoin="round" className="stroke-line" />
+      <rect x={38} y={30} width={124} height={54} className={active ? "fill-accent/25" : "fill-accent/10"} />
+      <path d="M16 6 H100 V30" fill="none" strokeWidth={3} strokeDasharray="6 3" className={active ? "animate-dash stroke-copper" : "stroke-line"} />
+      <rect x={66} y={30} width={68} height={6} className={active ? "fill-copper" : "fill-line"} />
+      {active && <Drops xs={[74, 91, 109, 126]} y={40} className="fill-copper" />}
+      <Trenches active={active} />
+      {active && [66, 93, 120].map((x) => <rect key={x} x={x} y={74 - filled} width={14} height={filled} className="fill-copper" />)}
+      <WaferDots active={active} progress={progress} y={95} />
+    </>
+  );
+}
+
+// 배선을 위에서 비춰, 끊기거나 붙은 곳을 찾는다
+function LineInspector({ active, progress }: MachineProps) {
+  return (
+    <>
+      <rect x={34} y={12} width={132} height={68} rx={4} className="fill-background stroke-muted" strokeWidth={2} />
+      {[24, 38, 52, 66].map((y, i) => (
+        <path
+          key={y}
+          d={`M42 ${y} H${92 + i * 8} V${y + 4} H158`}
+          fill="none"
+          strokeWidth={5}
+          className={active ? "stroke-copper" : "stroke-line"}
+        />
+      ))}
+      {active && (
+        <g className="animate-sweep [--sweep:44px]">
+          <circle cx={100} cy={46} r={18} fill="none" strokeWidth={3} className="stroke-accent" />
+          <path d="M113 59 L124 70" strokeWidth={5} strokeLinecap="round" className="stroke-accent" />
+        </g>
+      )}
+      <WaferDots active={active} progress={progress} y={92} />
+    </>
+  );
+}
+
+// 절연막에 파 둔 홈의 단면
+function Trenches({ active }: { active: boolean }) {
+  return <path d="M56 60 H66 V74 H80 V60 H93 V74 H107 V60 H120 V74 H134 V60 H144 V82 H56 Z" className={active ? "fill-film" : "fill-line"} />;
 }
 
 // 그림이 없는 단계 (직접 등록한 설비)

@@ -4,15 +4,15 @@ import { notFound } from "next/navigation";
 import Notice from "@/components/Notice";
 import { Stat } from "@/components/PageBar";
 import AlertList from "@/components/process/AlertList";
-import EtchTable from "@/components/process/EtchTable";
 import OxideTable from "@/components/process/OxideTable";
 import PhotoTable from "@/components/process/PhotoTable";
+import ResultTable from "@/components/process/ResultTable";
 import SignalBoard from "@/components/process/SignalBoard";
 import SpecTable from "@/components/process/SpecTable";
 import WaferTable from "@/components/process/WaferTable";
 import FactoryLine from "@/components/sim/FactoryLine";
 import { PROCESSES } from "@/lib/processes";
-import { getOxideThickness, getProcessDetail, getSimulation, type ProcessDetail } from "@/lib/queries";
+import { getProcessDetail, getSimulation, getWaferValues, type ProcessDetail } from "@/lib/queries";
 import { STEPS } from "@/lib/sim/steps";
 import { isAbnormal } from "@/lib/status";
 import { summarize } from "@/lib/wafers";
@@ -20,6 +20,13 @@ import { summarize } from "@/lib/wafers";
 export function generateStaticParams() {
   return PROCESSES.map(({ slug }) => ({ slug }));
 }
+
+// 결과표의 제목과, 결과에 영향을 준 앞 공정의 측정값
+const RESULT_TABLES: Record<string, { title: string; before?: { title: string; code: string } }> = {
+  etch: { title: "깎기 검사 결과", before: { title: "공정 2 산화막 nm", code: "ox_thickness" } },
+  deposition: { title: "막·저항 검사 결과" },
+  metal: { title: "배선 검사 결과", before: { title: "공정 5 막 두께 nm", code: "film_thickness" } },
+};
 
 type ProcessPageProps = PageProps<"/dashboard/processes/[slug]">;
 
@@ -45,10 +52,11 @@ async function ProcessContent({ params }: Pick<ProcessPageProps, "params">) {
 
 // 공장 그림 아래에 나오는 공정 하나의 대시보드. 위에 설비 라인, 왼쪽에 큰 차트와 웨이퍼 결과, 오른쪽에 이상 알림과 기준을 둔다
 async function ProcessData({ slug, title }: { slug: string; title: string }) {
-  const [process, sim, oxide] = await Promise.all([
+  const table = RESULT_TABLES[slug];
+  const [process, sim, values] = await Promise.all([
     getProcessDetail(slug),
     getSimulation(),
-    slug === "etch" ? getOxideThickness() : null,
+    table?.before ? getWaferValues(table.before.code) : null,
   ]);
   if (!process) {
     return <Notice>DB에 이 공정의 데이터가 없어요. npx prisma db seed로 기본 데이터를 넣어 주세요.</Notice>;
@@ -75,8 +83,13 @@ async function ProcessData({ slug, title }: { slug: string; title: string }) {
             <OxideTable process={process} className="shrink-0 lg:max-h-[35%]" />
           ) : slug === "photo" ? (
             <PhotoTable process={process} className="shrink-0 lg:max-h-[35%]" />
-          ) : oxide ? (
-            <EtchTable process={process} oxide={oxide} className="shrink-0 lg:max-h-[35%]" />
+          ) : table ? (
+            <ResultTable
+              process={process}
+              title={table.title}
+              before={table.before && values ? { title: table.before.title, values } : undefined}
+              className="shrink-0 lg:max-h-[35%]"
+            />
           ) : (
             <WaferTable
               parameters={process.parameters.filter((p) => p.kind === "RESULT")}
