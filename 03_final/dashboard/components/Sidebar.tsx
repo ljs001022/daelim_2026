@@ -5,6 +5,11 @@ import { usePathname } from "next/navigation";
 import { PROCESSES } from "@/lib/processes";
 import { useDashboardStore } from "@/lib/store";
 
+const GROUPS = [
+  { title: "전공정", items: PROCESSES.filter((p) => p.order <= 6) },
+  { title: "후공정", items: PROCESSES.filter((p) => p.order > 6) },
+];
+
 export default function Sidebar() {
   const pathname = usePathname();
   const selectLine = useDashboardStore((s) => s.selectLine);
@@ -25,25 +30,27 @@ export default function Sidebar() {
         </Link>
       </nav>
 
-      <nav className="flex flex-wrap gap-0.5 lg:flex-col lg:flex-nowrap">
-        <p className="w-full px-2 text-xs text-muted">전공정</p>
-        {PROCESSES.map(({ order, slug, name, ready }) => {
-          const label = `${order}. ${name}`;
-          if (!ready) {
+      {GROUPS.map(({ title, items }) => (
+        <nav key={title} className="flex flex-wrap gap-0.5 lg:flex-col lg:flex-nowrap">
+          <p className="w-full px-2 text-xs text-muted">{title}</p>
+          {items.map(({ order, slug, name, ready }) => {
+            const label = `${order}. ${name}`;
+            if (!ready) {
+              return (
+                <p key={slug} className="whitespace-nowrap px-2 py-1.5 text-sm text-muted/60">
+                  {label} <span className="text-xs">준비 중</span>
+                </p>
+              );
+            }
+            const href = `/dashboard/processes/${slug}`;
             return (
-              <p key={slug} className="whitespace-nowrap px-2 py-1.5 text-sm text-muted/60">
-                {label} <span className="text-xs">준비 중</span>
-              </p>
+              <Link key={slug} href={href} className={item(href, pathname === href)}>
+                {label}
+              </Link>
             );
-          }
-          const href = `/dashboard/processes/${slug}`;
-          return (
-            <Link key={slug} href={href} className={item(href, pathname === href)}>
-              {label}
-            </Link>
-          );
-        })}
-      </nav>
+          })}
+        </nav>
+      ))}
 
       <nav className="flex flex-wrap gap-0.5 lg:flex-col lg:flex-nowrap">
         <p className="w-full px-2 text-xs text-muted">관리</p>

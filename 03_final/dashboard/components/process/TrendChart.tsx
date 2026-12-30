@@ -136,7 +136,7 @@ export default function TrendChart({ title, unit, step, note, lower, upper, seri
         )}
       </p>
 
-      <div ref={boxRef} className="relative min-h-0 flex-1">
+      <div ref={boxRef} className="relative min-h-0 flex-1 overflow-hidden">
         <svg
           width={w}
           height={h}
@@ -150,10 +150,10 @@ export default function TrendChart({ title, unit, step, note, lower, upper, seri
           onKeyDown={onKeyDown}
         >
           {upper !== null && (
-            <rect x={PAD.left} y={PAD.top} width={right - PAD.left} height={y(upper) - PAD.top} className="fill-warn/5" />
+            <rect x={PAD.left} y={PAD.top} width={right - PAD.left} height={Math.max(0, y(upper) - PAD.top)} className="fill-warn/5" />
           )}
           {lower !== null && (
-            <rect x={PAD.left} y={y(lower)} width={right - PAD.left} height={bottom - y(lower)} className="fill-warn/5" />
+            <rect x={PAD.left} y={y(lower)} width={right - PAD.left} height={Math.max(0, bottom - y(lower))} className="fill-warn/5" />
           )}
 
           {ticks.map((t) => (

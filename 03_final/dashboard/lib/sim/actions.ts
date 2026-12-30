@@ -3,10 +3,8 @@
 import { refresh } from "next/cache";
 import type { Prisma } from "@/lib/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
-import { advance, emptyHistory, type Limits, limitKey, type World } from "@/lib/sim/engine";
-import { DEPOSITION_SIGNALS } from "@/lib/sim/deposition";
+import { advance, emptyHistory, KEPT, type Limits, limitKey, type World } from "@/lib/sim/engine";
 import { emptyEtch, ETCH_SIGNALS, isEtchSignal } from "@/lib/sim/etch";
-import { METAL_SIGNALS } from "@/lib/sim/metal";
 import { POSITIONS } from "@/lib/sim/oxide";
 import { emptyPhoto, isPhotoSignal, PHOTO_SIGNALS } from "@/lib/sim/photo";
 import {
@@ -306,10 +304,10 @@ async function readEtch(lots: { lotNo: string; step: number }[]): Promise<Pick<W
   return { oxide, etch };
 }
 
-// 증착·이온주입이나 금속 배선 중인 로트의 신호와 막 두께. 두 공정의 검사에서 결과를 계산할 때 쓴다
+// 공정 5~8에 있는 로트의 신호와 막 두께, 앞 공정의 검사 결과. 뒤 공정의 검사에서 결과를 계산할 때 쓴다
 async function readLate(lots: { lotNo: string; step: number }[]): Promise<Pick<World, "film" | "signals">> {
   const lotNos = lots
-    .filter((l) => ["deposition", "metal"].includes(STEPS[l.step]?.process))
+    .filter((l) => ["deposition", "metal", "eds", "packaging"].includes(STEPS[l.step]?.process))
     .map((l) => l.lotNo);
   const film: World["film"] = new Map();
   const signals: World["signals"] = new Map();
@@ -317,10 +315,11 @@ async function readLate(lots: { lotNo: string; step: number }[]): Promise<Pick<W
 
   const readings = await prisma.reading.findMany({
     where: {
-      parameter: { code: { in: ["film_thickness", ...DEPOSITION_SIGNALS, ...METAL_SIGNALS] } },
+      parameter: { code: { in: ["film_thickness", ...KEPT] } },
       run: { lotNo: { in: lotNos } },
       waferNo: { not: null },
     },
+    orderBy: { id: "asc" }, // 재작업한 로트는 마지막 값이 남는다
     select: { value: true, waferNo: true, parameter: { select: { code: true } }, run: { select: { lotNo: true } } },
   });
   for (const { value, waferNo, parameter, run } of readings) {

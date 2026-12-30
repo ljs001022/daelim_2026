@@ -6,9 +6,11 @@ import { PrismaClient, type Prisma } from "../lib/generated/prisma/client";
 import { PROCESSES } from "../lib/processes";
 import { START_TIME } from "../lib/sim/steps";
 import { depositionEquipment, depositionParameters } from "./deposition";
+import { edsEquipment, edsParameters } from "./eds";
 import { etchEquipment, etchParameters } from "./etch";
 import { metalEquipment, metalParameters } from "./metal";
 import { oxidationEquipment, oxidationParameters } from "./oxidation";
+import { packagingEquipment, packagingParameters } from "./packaging";
 import { photoEquipment, photoParameters } from "./photo";
 
 const prisma = new PrismaClient({
@@ -55,6 +57,8 @@ async function main() {
           ...etchEquipment.map((e) => ({ ...e, processId: id("etch") })),
           ...depositionEquipment.map((e) => ({ ...e, processId: id("deposition") })),
           ...metalEquipment.map((e) => ({ ...e, processId: id("metal") })),
+          ...edsEquipment.map((e) => ({ ...e, processId: id("eds") })),
+          ...packagingEquipment.map((e) => ({ ...e, processId: id("packaging") })),
         ],
       });
       await tx.parameter.createMany({
@@ -65,6 +69,8 @@ async function main() {
           ...etchParameters.map((p) => ({ ...p, processId: id("etch") })),
           ...depositionParameters.map((p) => ({ ...p, processId: id("deposition") })),
           ...metalParameters.map((p) => ({ ...p, processId: id("metal") })),
+          ...edsParameters.map((p) => ({ ...p, processId: id("eds") })),
+          ...packagingParameters.map((p) => ({ ...p, processId: id("packaging") })),
         ],
       });
     },

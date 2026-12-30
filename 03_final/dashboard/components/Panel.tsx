@@ -12,7 +12,7 @@ export default function Panel({ title, note, warn = false, className = "", child
     <section
       className={`flex min-h-0 min-w-0 flex-col rounded border bg-panel ${warn ? "border-warn" : "border-line"} ${className}`}
     >
-      <h2 className="flex shrink-0 items-baseline gap-2 border-b border-line px-3 py-1.5 text-sm font-bold">
+      <h2 className="flex shrink-0 items-baseline whitespace-nowrap gap-2 border-b border-line px-3 py-1.5 text-sm font-bold">
         {title}
         {note && <span className="truncate text-xs font-normal text-muted">{note}</span>}
       </h2>

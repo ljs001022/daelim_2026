@@ -35,6 +35,7 @@
   --animate-gas: gas 2.4s linear infinite;
   --animate-smoke: smoke 1.8s ease-out infinite;
   --animate-load: load 1.4s ease-out;
+  --animate-press: press 0.9s ease-in-out infinite alternate;
   --animate-arrive: arrive 0.8s ease-out;
 
   @keyframes belt {
@@ -66,6 +67,9 @@
   }
   @keyframes load {
     from { transform: translateX(-150px); opacity: 0; }
+  }
+  @keyframes press {
+    to { transform: translateY(19px); }
   }
   @keyframes arrive {
     from { transform: translateX(-40px); opacity: 0; }

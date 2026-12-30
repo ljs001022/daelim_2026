@@ -2,11 +2,13 @@ import { cache } from "react";
 import { connection } from "next/server";
 import type { Parameter, Reading } from "@/lib/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
+import { EDS_CLUES, type JudgedChip } from "@/lib/sim/eds";
 import { uniformity } from "@/lib/sim/oxide";
 import { faultOf, STEPS, stepIndexOf } from "@/lib/sim/steps";
 import { excess, isAbnormal } from "@/lib/status";
 
 const RECENT_LOTS = 8; // 화면에는 최근 로트만 보여 준다
+const CHIP_RECORD = "chip"; // 칩마다 남긴 판정. 양이 많고 기준도 없어서 웨이퍼 지도에서만 읽는다
 
 // 균일도는 저장하지 않고, 작업 하나의 웨이퍼별 산화막 두께에서 계산해 측정값처럼 다룬다
 function uniformityOf(readings: Reading[], parameters: Parameter[]): Reading[] {
@@ -26,7 +28,7 @@ export const getProcessDetail = cache(async (slug: string) => {
 
   const [process, parameters, equipmentRows, latestRuns, reworked] = await Promise.all([
     prisma.process.findUnique({ where: { slug } }),
-    prisma.parameter.findMany({ where: { process: { slug } }, orderBy: { id: "asc" } }),
+    prisma.parameter.findMany({ where: { process: { slug }, code: { not: CHIP_RECORD } }, orderBy: { id: "asc" } }),
     prisma.equipment.findMany({
       where: { process: { slug } },
       orderBy: [{ order: "asc" }, { id: "asc" }],
@@ -43,7 +45,7 @@ export const getProcessDetail = cache(async (slug: string) => {
   const lots = new Set([...new Set(latestRuns.map((r) => r.lotNo))].slice(0, RECENT_LOTS));
   const runRows = latestRuns.filter((r) => lots.has(r.lotNo) || r.endedAt === null).reverse();
   const readings = await prisma.reading.findMany({
-    where: { runId: { in: runRows.map((r) => r.id) } },
+    where: { runId: { in: runRows.map((r) => r.id) }, parameterId: { in: parameters.map((p) => p.id) } },
     orderBy: { measuredAt: "asc" },
   });
 
@@ -120,6 +122,50 @@ export async function getWaferValues(code: string) {
   return new Map(readings.map((r) => [`${r.run.lotNo}-${r.waferNo}`, r.value]));
 }
 
+export type ChipMap = {
+  chips: JudgedChip[]; // 양품이 아닌 칩
+  clues: Record<string, { name: string; unit: string; value: number }>; // 불량 모양의 원인을 짐작하게 하는 앞 공정의 값
+};
+
+// 최근에 판정한 로트의 웨이퍼 지도. 키는 "로트-웨이퍼"
+export async function getChipMaps() {
+  await connection();
+  const judged = await prisma.run.findMany({
+    where: { equipment: { process: { slug: "eds" } }, readings: { some: { parameter: { code: CHIP_RECORD } } } },
+    orderBy: { startedAt: "desc" },
+    take: RECENT_LOTS,
+    select: { lotNo: true },
+  });
+  const readings = await prisma.reading.findMany({
+    where: {
+      run: { lotNo: { in: judged.map((r) => r.lotNo) } },
+      parameter: { code: { in: [CHIP_RECORD, ...EDS_CLUES] } },
+      waferNo: { not: null },
+    },
+    orderBy: { id: "asc" }, // 재작업한 로트는 마지막 값이 남는다
+    select: {
+      value: true,
+      waferNo: true,
+      position: true,
+      parameter: { select: { code: true, name: true, unit: true } },
+      run: { select: { lotNo: true } },
+    },
+  });
+  const maps = new Map<string, ChipMap>();
+  for (const { value, waferNo, position, parameter, run } of readings) {
+    const key = `${run.lotNo}-${waferNo}`;
+    const map = maps.get(key) ?? { chips: [], clues: {} };
+    if (parameter.code !== CHIP_RECORD) {
+      map.clues[parameter.code] = { name: parameter.name, unit: parameter.unit, value };
+    } else if (position) {
+      const [x, y] = position.split(",").map(Number);
+      map.chips.push({ x, y, code: value });
+    }
+    maps.set(key, map);
+  }
+  return maps;
+}
+
 export type SimulationDetail = NonNullable<Awaited<ReturnType<typeof getSimulation>>>;
 
 // 로트 하나의 이력: 투입부터 지금까지 거친 설비, 측정값, 그동안의 고장
@@ -132,12 +178,12 @@ export async function getLotTrace(lotNo: string) {
       orderBy: { startedAt: "asc" },
       include: { equipment: { include: { process: { select: { slug: true } } } } },
     }),
-    prisma.reading.findMany({ where: { run: { lotNo } }, orderBy: [{ measuredAt: "asc" }, { id: "asc" }] }),
+    prisma.reading.findMany({ where: { run: { lotNo }, parameter: { code: { not: CHIP_RECORD } } }, orderBy: [{ measuredAt: "asc" }, { id: "asc" }] }),
     prisma.fault.findMany({
       where: { equipment: { runs: { some: { lotNo } } } },
       orderBy: { startedAt: "asc" },
     }),
-    prisma.parameter.findMany({ orderBy: { id: "asc" } }),
+    prisma.parameter.findMany({ where: { code: { not: CHIP_RECORD } }, orderBy: { id: "asc" } }),
     prisma.process.findMany({ select: { slug: true, name: true } }),
     prisma.simulation.findUnique({ where: { id: 1 } }),
   ]);
@@ -250,7 +296,7 @@ export async function getLotTrace(lotNo: string) {
 
 export type LotTrace = NonNullable<Awaited<ReturnType<typeof getLotTrace>>>;
 
-// 설비 관리 화면: 공정 1~6의 설비와 설비마다 가장 최근 작업의 상태
+// 설비 관리 화면: 공정마다 설비와 설비마다 가장 최근 작업의 상태
 export async function getEquipmentByProcess() {
   await connection();
 

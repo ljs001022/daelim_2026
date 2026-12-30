@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import Notice from "@/components/Notice";
 import { Stat } from "@/components/PageBar";
 import AlertList from "@/components/process/AlertList";
+import ChipMaps from "@/components/process/ChipMaps";
 import OxideTable from "@/components/process/OxideTable";
 import PhotoTable from "@/components/process/PhotoTable";
 import ResultTable from "@/components/process/ResultTable";
@@ -12,7 +13,7 @@ import SpecTable from "@/components/process/SpecTable";
 import WaferTable from "@/components/process/WaferTable";
 import FactoryLine from "@/components/sim/FactoryLine";
 import { PROCESSES } from "@/lib/processes";
-import { getProcessDetail, getSimulation, getWaferValues, type ProcessDetail } from "@/lib/queries";
+import { getChipMaps, getProcessDetail, getSimulation, getWaferValues, type ProcessDetail } from "@/lib/queries";
 import { STEPS } from "@/lib/sim/steps";
 import { isAbnormal } from "@/lib/status";
 import { summarize } from "@/lib/wafers";
@@ -26,6 +27,7 @@ const RESULT_TABLES: Record<string, { title: string; before?: { title: string; c
   etch: { title: "깎기 검사 결과", before: { title: "공정 2 산화막 nm", code: "ox_thickness" } },
   deposition: { title: "막·저항 검사 결과" },
   metal: { title: "배선 검사 결과", before: { title: "공정 5 막 두께 nm", code: "film_thickness" } },
+  packaging: { title: "최종 검사 결과", before: { title: "공정 7 놓친 불량 %", code: "eds_escape" } },
 };
 
 type ProcessPageProps = PageProps<"/dashboard/processes/[slug]">;
@@ -53,10 +55,11 @@ async function ProcessContent({ params }: Pick<ProcessPageProps, "params">) {
 // 공장 그림 아래에 나오는 공정 하나의 대시보드. 위에 설비 라인, 왼쪽에 큰 차트와 웨이퍼 결과, 오른쪽에 이상 알림과 기준을 둔다
 async function ProcessData({ slug, title }: { slug: string; title: string }) {
   const table = RESULT_TABLES[slug];
-  const [process, sim, values] = await Promise.all([
+  const [process, sim, values, maps] = await Promise.all([
     getProcessDetail(slug),
     getSimulation(),
     table?.before ? getWaferValues(table.before.code) : null,
+    slug === "eds" ? getChipMaps() : null,
   ]);
   if (!process) {
     return <Notice>DB에 이 공정의 데이터가 없어요. npx prisma db seed로 기본 데이터를 넣어 주세요.</Notice>;
@@ -79,7 +82,9 @@ async function ProcessData({ slug, title }: { slug: string; title: string }) {
       <div className="grid min-h-0 flex-1 gap-2 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="flex min-h-0 min-w-0 flex-col gap-2">
           <SignalBoard signals={toSignals(process)} />
-          {slug === "oxidation" ? (
+          {maps ? (
+            <ChipMaps process={process} maps={maps} className="shrink-0 lg:max-h-[50%]" />
+          ) : slug === "oxidation" ? (
             <OxideTable process={process} className="shrink-0 lg:max-h-[35%]" />
           ) : slug === "photo" ? (
             <PhotoTable process={process} className="shrink-0 lg:max-h-[35%]" />

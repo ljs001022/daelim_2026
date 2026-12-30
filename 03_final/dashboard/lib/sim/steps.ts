@@ -26,7 +26,7 @@ export type Step = {
   faults: StepFault[]; // 고장의 종류. 비어 있으면 고장 나지 않고, 여러 개면 그중 하나가 난다
   heat?: { minutes: number; every: number; from: number }; // 앞뒤로 데우고 식히는 시간과 시작 온도 (℃)
   capacity?: number; // 한 번에 넣는 로트 수. 없으면 1
-  inspect?: "wafer" | "oxide" | "photo" | "etch" | "deposition" | "metal"; // 끝날 때 웨이퍼를 검사한다. 불량이면 로트를 폐기한다
+  inspect?: "wafer" | "oxide" | "photo" | "etch" | "deposition" | "metal" | "eds" | "packaging"; // 끝날 때 웨이퍼를 검사한다. 불량이면 로트를 폐기한다
   reworkTo?: string; // 불량이면 폐기하기 전에 이 단계로 돌려보내 다시 한다
 };
 
@@ -245,6 +245,86 @@ export const STEPS: Step[] = [
     ],
   },
   { process: "metal", name: "배선 검사", minutes: 30, every: 30, signals: [], faults: [], inspect: "metal" },
+  {
+    process: "eds",
+    name: "전기 검사",
+    minutes: 50,
+    every: 10,
+    signals: [{ code: "contact_resistance", digits: 2 }],
+    perWafer: true,
+    faults: [
+      { signal: "contact_resistance", direction: 1, defect: "과검", result: "eds_overkill", label: "바늘 더러워짐", drift: [2, 3], measured: true },
+    ],
+  },
+  {
+    process: "eds",
+    name: "온도 검사",
+    minutes: 50,
+    every: 10,
+    signals: [{ code: "chuck_temp", digits: 1 }],
+    perWafer: true,
+    faults: [
+      { signal: "chuck_temp", direction: -1, defect: "미검", result: "eds_escape", label: "온도 떨어짐", drift: [4, 6], measured: true },
+    ],
+  },
+  {
+    process: "eds",
+    name: "칩 수리",
+    minutes: 50,
+    every: 10,
+    signals: [{ code: "laser_energy", digits: 3 }],
+    perWafer: true,
+    faults: [
+      { signal: "laser_energy", direction: -1, defect: "수리 실패", result: "eds_repair", label: "레이저 약해짐", drift: [4, 5], measured: true },
+    ],
+  },
+  { process: "eds", name: "수율 판정", minutes: 30, every: 30, signals: [], faults: [], inspect: "eds" },
+  // 여기부터는 웨이퍼 한 장에서 나온 칩을 한 묶음으로 다룬다
+  {
+    process: "packaging",
+    name: "자르기",
+    minutes: 50,
+    every: 10,
+    signals: [{ code: "dicing_feed", digits: 1 }],
+    perWafer: true,
+    faults: [
+      { signal: "dicing_feed", direction: 1, defect: "깨짐", result: "chipping", label: "너무 빨리 자름", drift: [4, 5], measured: true },
+    ],
+  },
+  {
+    process: "packaging",
+    name: "칩 붙이기",
+    minutes: 50,
+    every: 10,
+    signals: [{ code: "attach_force", digits: 2 }],
+    perWafer: true,
+    faults: [
+      { signal: "attach_force", direction: -1, defect: "들뜸", result: "attach_void", label: "누르는 힘 약해짐", drift: [3, 4], measured: true },
+    ],
+  },
+  {
+    process: "packaging",
+    name: "선 잇기",
+    minutes: 50,
+    every: 10,
+    signals: [{ code: "bond_power", digits: 0 }],
+    perWafer: true,
+    faults: [
+      { signal: "bond_power", direction: -1, defect: "연결 불량", result: "wire_pull", label: "초음파 약해짐", drift: [4, 5], measured: true },
+    ],
+  },
+  {
+    process: "packaging",
+    name: "감싸기",
+    minutes: 50,
+    every: 10,
+    signals: [{ code: "mold_pressure", digits: 2 }],
+    perWafer: true,
+    faults: [
+      { signal: "mold_pressure", direction: -1, defect: "포장 빈틈", result: "mold_void", label: "압력 떨어짐", drift: [3, 4], measured: true },
+    ],
+  },
+  { process: "packaging", name: "최종 검사", minutes: 30, every: 30, signals: [], faults: [], inspect: "packaging" },
 ];
 
 // 공정 1의 검사 단계에서 웨이퍼마다 재는 항목과 정상일 때의 값

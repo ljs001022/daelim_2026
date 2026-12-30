@@ -40,6 +40,15 @@ const ART: Record<string, (props: MachineProps) => ReactNode> = {
   "구리 채우기": Plater,
   "구리 갈기": Polisher,
   "배선 검사": LineInspector,
+  "전기 검사": ProbeCard,
+  "온도 검사": HotProbeCard,
+  "칩 수리": LaserRepair,
+  "수율 판정": MapReader,
+  자르기: Dicer,
+  "칩 붙이기": DieBonder,
+  "선 잇기": WireBonder,
+  감싸기: Molder,
+  "최종 검사": FinalTester,
 };
 
 // 설비 한 대의 단면 그림. 하는 일마다 다르게 움직인다
@@ -688,6 +697,179 @@ function LineInspector({ active, progress }: MachineProps) {
         </g>
       )}
       <WaferDots active={active} progress={progress} y={92} />
+    </>
+  );
+}
+
+// 수많은 바늘을 칩에 대고 전기를 보낸다. 받침대가 움직이며 칩을 차례로 잰다
+function ProbeCard({ active, progress }: MachineProps) {
+  return <Probing active={active} progress={progress} hot={false} />;
+}
+
+// 받침대를 뜨겁게 달군 채로 다시 잰다
+function HotProbeCard({ active, progress }: MachineProps) {
+  return <Probing active={active} progress={progress} hot />;
+}
+
+function Probing({ active, progress, hot }: { active: boolean; progress: number; hot: boolean }) {
+  return (
+    <>
+      <rect x={60} y={4} width={80} height={14} rx={3} className="fill-line stroke-muted" />
+      <rect x={48} y={20} width={104} height={6} rx={2} className={active ? "fill-accent" : "fill-line"} />
+      {[70, 80, 90, 100, 110, 120, 130].map((x) => (
+        <path key={x} d={`M${x - 1.5} 26 H${x + 1.5} L${x} ${active ? 54 : 44} Z`} className="fill-muted" />
+      ))}
+      <g className={active ? "animate-sweep [--sweep:18px]" : ""}>
+        <rect x={44} y={56} width={112} height={6} className={active ? "fill-steel" : "fill-line"} />
+        {active && [50, 64, 78, 92, 106, 120, 134].map((x) => <rect key={x} x={x} y={56} width={11} height={3} className="fill-accent" />)}
+        <rect x={52} y={64} width={96} height={12} rx={2} className={hot && active ? "animate-glow fill-heat" : "fill-line"} />
+      </g>
+      <WaferDots active={active} progress={progress} />
+    </>
+  );
+}
+
+// 레이저로 불량 회로를 끊고 예비 회로로 바꾼다
+function LaserRepair({ active, progress }: MachineProps) {
+  return (
+    <>
+      <path d="M84 2 H116 V20 L108 28 H92 L84 20 Z" className="fill-line stroke-muted" />
+      <rect x={36} y={64} width={128} height={14} rx={2} className={active ? "fill-steel" : "fill-line"} />
+      {[44, 60, 76, 92, 108, 124, 140].map((x, i) => (
+        <rect key={x} x={x} y={58} width={12} height={6} className={active ? (i === 3 ? "animate-glow fill-warn" : "fill-accent") : "fill-line"} />
+      ))}
+      {active && (
+        <>
+          <path d="M95 28 H105 L100 58 Z" className="animate-glow fill-beam" />
+          <circle cx={100} cy={57} r={5} className="animate-ping fill-beam [transform-box:fill-box] origin-center" />
+        </>
+      )}
+      <WaferDots active={active} progress={progress} />
+    </>
+  );
+}
+
+// 칩마다 나온 결과를 웨이퍼 지도로 그린다
+function MapReader({ active, progress }: MachineProps) {
+  const cells = Array.from({ length: 21 }, (_, i) => ({ x: i % 7, y: Math.floor(i / 7) }));
+  return (
+    <>
+      <ellipse cx={100} cy={44} rx={66} ry={38} className="fill-background stroke-muted" strokeWidth={2} />
+      {cells.map(({ x, y }, i) => {
+        const seen = active && i / cells.length < (progress * 5) % 1;
+        return (
+          <rect
+            key={i}
+            x={52 + x * 14}
+            y={22 + y * 16}
+            width={11}
+            height={12}
+            className={!seen ? "fill-line" : i % 8 === 5 ? "fill-warn" : "fill-accent"}
+          />
+        );
+      })}
+      <WaferDots active={active} progress={progress} y={94} />
+    </>
+  );
+}
+
+// 얇은 날이 돌며 웨이퍼를 칩으로 자른다
+function Dicer({ active, progress }: MachineProps) {
+  return (
+    <>
+      <path d="M30 80 H170" strokeWidth={5} strokeLinecap="round" className="stroke-line" />
+      {[34, 53, 72, 91, 110, 129, 148].map((x) => (
+        <rect key={x} x={x} y={66} width={17} height={9} className={active ? "fill-steel" : "fill-line"} />
+      ))}
+      <g className={active ? "animate-sweep [--sweep:42px]" : ""}>
+        <rect x={94} y={2} width={12} height={34} className="fill-line" />
+        <circle cx={100} cy={42} r={27} className="fill-background stroke-muted" strokeWidth={2} />
+        <circle cx={100} cy={42} r={21} fill="none" strokeWidth={4} strokeDasharray="8 7" className={`stroke-muted ${active ? SPIN : ""}`} />
+        {active && <Drops xs={[82, 118]} y={62} className="fill-accent" />}
+      </g>
+      <WaferDots active={active} progress={progress} y={94} />
+    </>
+  );
+}
+
+// 양품 칩만 집어 기판에 눌러 붙인다
+function DieBonder({ active, progress }: MachineProps) {
+  return (
+    <>
+      <rect x={30} y={72} width={140} height={8} rx={2} className={active ? "fill-oxide-wet" : "fill-line"} />
+      {[42, 126].map((x) => (
+        <rect key={x} x={x} y={62} width={32} height={8} className={active ? "fill-steel" : "fill-line"} />
+      ))}
+      {active && <rect x={82} y={69} width={36} height={3} className="fill-copper" />}
+      <g className={active ? "animate-press" : ""}>
+        <rect x={94} y={2} width={12} height={32} className="fill-muted" />
+        <rect x={84} y={34} width={32} height={8} rx={2} className="fill-line stroke-muted" />
+        {active && <rect x={84} y={42} width={32} height={8} className="fill-steel" />}
+      </g>
+      <WaferDots active={active} progress={progress} />
+    </>
+  );
+}
+
+// 가는 금선으로 칩과 기판을 잇는다
+function WireBonder({ active, progress }: MachineProps) {
+  return (
+    <>
+      <rect x={24} y={74} width={152} height={7} rx={2} className={active ? "fill-oxide-wet" : "fill-line"} />
+      <rect x={70} y={58} width={60} height={16} className={active ? "fill-steel" : "fill-line"} />
+      {[0, 1, 2].map((i) => (
+        <g key={i} fill="none" strokeWidth={2} className={active ? "stroke-oxide-dry" : "stroke-line"}>
+          <path d={`M${76 + i * 7} 58 Q${58 + i * 5} ${30 + i * 6} ${36 + i * 9} 74`} />
+          <path d={`M${124 - i * 7} 58 Q${142 - i * 5} ${30 + i * 6} ${164 - i * 9} 74`} />
+        </g>
+      ))}
+      <g className={active ? "animate-sweep [--sweep:40px]" : ""}>
+        <path d="M92 2 H108 V24 L101 44 H99 L92 24 Z" className="fill-line stroke-muted" />
+        {active && <circle cx={100} cy={47} r={3} className="animate-glow fill-oxide-dry" />}
+      </g>
+      <WaferDots active={active} progress={progress} />
+    </>
+  );
+}
+
+// 틀을 닫고 녹인 수지를 밀어 넣어 칩을 감싼다
+function Molder({ active, progress }: MachineProps) {
+  const filled = 104 * ((progress * 5) % 1);
+  return (
+    <>
+      <rect x={34} y={4} width={132} height={24} rx={3} className="fill-line stroke-muted" />
+      <rect x={34} y={68} width={132} height={14} rx={3} className="fill-line stroke-muted" />
+      <rect x={48} y={28} width={104} height={40} className="fill-background" />
+      {[66, 114].map((x) => (
+        <g key={x}>
+          <rect x={x} y={56} width={22} height={7} className={active ? "fill-steel" : "fill-line"} />
+          <path d={`M${x + 4} 56 Q${x - 6} 42 ${x - 8} 66`} fill="none" strokeWidth={1.5} className={active ? "stroke-oxide-dry" : "stroke-line"} />
+        </g>
+      ))}
+      {active && <rect x={48} y={28} width={filled} height={40} className="fill-muted/60" />}
+      <path d="M6 48 H48" strokeWidth={7} strokeDasharray="6 3" className={active ? "animate-dash stroke-muted" : "stroke-line"} />
+      <WaferDots active={active} progress={progress} y={94} />
+    </>
+  );
+}
+
+// 포장이 끝난 제품을 소켓에 꽂아 마지막으로 검사한다
+function FinalTester({ active, progress }: MachineProps) {
+  return (
+    <>
+      <rect x={30} y={72} width={140} height={9} rx={2} className="fill-line stroke-muted" />
+      {[40, 84, 128].map((x, i) => (
+        <g key={x}>
+          {[4, 12, 20, 28].map((dx) => (
+            <rect key={dx} x={x + dx - 1} y={62} width={3} height={10} className="fill-muted" />
+          ))}
+          <rect x={x} y={44} width={32} height={18} rx={2} className={active ? "fill-steel" : "fill-line"} />
+          <circle cx={x + 16} cy={53} r={4} className={active ? "animate-glow fill-accent" : "fill-muted"} style={{ animationDelay: `${i * 0.4}s` }} />
+        </g>
+      ))}
+      <rect x={62} y={4} width={76} height={26} rx={3} className="fill-background stroke-muted" />
+      <path d="M68 18 H84 L89 9 L96 25 L102 14 L106 18 H132" fill="none" strokeWidth={2} strokeDasharray="6 3" className={active ? "animate-dash stroke-accent" : "stroke-line"} />
+      <WaferDots active={active} progress={progress} y={94} />
     </>
   );
 }

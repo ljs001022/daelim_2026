@@ -19,7 +19,7 @@ type Room = {
   slots: Slot[]; // 단계 순서대로 놓은 설비
 };
 
-const COLUMNS = 3;
+const COLUMNS = 4;
 const BOX = 26;
 const VISIBLE_WAITING = 4;
 const RECENT_GONE = 6; // 막 끝난 로트는 사라지는 움직임을 위해 잠시 남긴다
@@ -95,18 +95,18 @@ function RoomView({ room, last, lots }: { room: Room; last: boolean; lots: Lots 
           warn={faults.length > 0}
           label={`${title} 대시보드 보기. 로트 ${inside}개, 양품률 ${summary.yieldText}${broken.map((e) => `, ${e.name} ${e.status === "FAULT" ? "고장" : "수리 중"}`).join("")}`}
         >
-          <span className="flex shrink-0 items-baseline gap-2 whitespace-nowrap px-2 pt-1">
+          <span className="flex shrink-0 items-baseline gap-1 whitespace-nowrap px-1.5 pt-1">
             <strong className="text-sm">{title}</strong>
+            {/* 자리가 좁아서 고장이나 수리 중에는 양품률 대신 그 상태를 적는다 */}
             {broken.length > 0 ? (
-              <strong className={`truncate ${faults.length > 0 ? "text-warn" : "text-muted"}`}>
+              <strong className={`ml-auto ${faults.length > 0 ? "text-warn" : "text-muted"}`}>
                 {faults.length > 0 ? `⚠ 고장 ${faults.length}대` : "🔧 수리 중"}
               </strong>
             ) : (
-              inside > 0 && <span className="text-muted">로트 {inside}개</span>
+              <span className="ml-auto text-muted">
+                양품률 <strong className={summary.bad > 0 ? "text-warn" : "text-accent"}>{summary.yieldText.replace(".0%", "%")}</strong>
+              </span>
             )}
-            <span className="ml-auto text-muted">
-              양품률 <strong className={summary.bad > 0 ? "text-warn" : "text-accent"}>{summary.yieldText}</strong>
-            </span>
           </span>
           <span className={`flex min-h-0 flex-1 ${direction}`} style={{ marginBottom: BOX + 6 }}>
             {slots.map(({ index, equipment }) => {
@@ -117,7 +117,7 @@ function RoomView({ room, last, lots }: { room: Room; last: boolean; lots: Lots 
                     {/* 아래 라인에도 같은 설비가 나오므로 그림 안의 이름이 겹치지 않게 번호를 바꾼다 */}
                     <Machine key={runs[0]?.id ?? "empty"} {...props} id={-equipment.id} temps={[]} />
                   </span>
-                  <span className="max-w-full shrink-0 truncate text-[10px] leading-tight text-muted group-data-[compact=true]/floor:sr-only">{equipment.step}</span>
+                  <span className="max-w-full shrink-0 break-keep text-center text-[10px] leading-tight text-muted group-data-[compact=true]/floor:sr-only">{equipment.step}</span>
                 </span>
               );
             })}

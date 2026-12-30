@@ -1,5 +1,6 @@
 // 시뮬레이션 규칙. DB도 화면도 모르고, 지금 상태를 받아 시간이 지난 뒤의 상태를 계산한다
 import { DEPOSITION_SIGNALS, depositionResult, FILM_THICKNESS } from "./deposition";
+import { EDS_CLUES, EDS_SIGNALS, edsResult } from "./eds";
 import { emptyEtch, type EtchHistory, etchResult, FILM_TARGET, isEtchSignal } from "./etch";
 import { METAL_SIGNALS, metalResult } from "./metal";
 import {
@@ -10,6 +11,7 @@ import {
   waferPosition,
   waferTemps,
 } from "./oxide";
+import { PACKAGING_CLUES, PACKAGING_SIGNALS, packagingResult } from "./packaging";
 import { emptyPhoto, isPhotoSignal, type PhotoHistory, photoResult } from "./photo";
 import {
   FAULT_CHANCE,
@@ -80,11 +82,21 @@ export type World = {
   oxide: Map<string, number[]>; // 로트마다 웨이퍼별 산화막 두께 (nm). 식각 결과를 계산할 때 쓴다
   etch: Map<string, EtchHistory>; // 로트마다 식각 중에 잰 신호
   film: Map<string, number[]>; // 로트마다 웨이퍼별로 증착한 막의 두께 (nm). 배선의 홈 깊이로 쓴다
-  signals: Map<string, Record<string, number[]>>; // 로트마다 증착·이온주입과 금속 배선에서 잰 신호. 웨이퍼 순서대로 하나씩
+  signals: Map<string, Record<string, number[]>>; // 로트마다 공정 5~8에서 잰 신호와, 뒤 공정이 이어받는 검사 결과. 웨이퍼 순서대로 하나씩
 };
 
 const MINUTE = 60_000;
-const KEPT_SIGNALS = new Set([...DEPOSITION_SIGNALS, ...METAL_SIGNALS]); // world.signals에 모아 두는 신호
+// world.signals에 모아 두는 항목
+export const KEPT = [
+  ...new Set([
+    ...DEPOSITION_SIGNALS,
+    ...METAL_SIGNALS,
+    ...EDS_SIGNALS,
+    ...EDS_CLUES,
+    ...PACKAGING_SIGNALS,
+    ...PACKAGING_CLUES,
+  ]),
+];
 
 // world를 minutes만큼 앞으로 보낸다. 그동안 생긴 측정값과 고장·수리 완료 기록을 돌려준다
 export function advance(
@@ -188,6 +200,8 @@ export function advance(
       if (step.inspect === "etch") inspectEtch(run, lot);
       if (step.inspect === "deposition") inspectDeposition(run, lot);
       if (step.inspect === "metal") inspectMetal(run, lot);
+      if (step.inspect === "eds") inspectEds(run, lot);
+      if (step.inspect === "packaging") inspectPackaging(run, lot);
       const failed = step.inspect !== undefined && lot.defect !== null;
       // 포토는 감광액을 벗기고 처음부터 다시 할 수 있다
       if (failed && step.reworkTo && lot.rework < MAX_REWORK) {
@@ -247,11 +261,7 @@ export function advance(
             history[signal.code].push(value);
             world.photo.set(lot.lotNo, history);
           }
-          if (KEPT_SIGNALS.has(signal.code)) {
-            const history = world.signals.get(lot.lotNo) ?? {};
-            (history[signal.code] ??= []).push(value);
-            world.signals.set(lot.lotNo, history);
-          }
+          if (step.perWafer) keep(lot, signal.code, done / step.every + 1, value);
           if (isEtchSignal(signal.code)) {
             const history = world.etch.get(lot.lotNo) ?? emptyEtch();
             history[signal.code].push(value);
@@ -282,20 +292,30 @@ export function advance(
     return center + half * (drift + wobble);
   }
 
+  // 뒤에서 결과를 계산할 때 쓸 값을 웨이퍼 자리에 적어 둔다
+  function keep(lot: SimLot, code: string, waferNo: number, value: number) {
+    if (!KEPT.includes(code)) return;
+    const history = world.signals.get(lot.lotNo) ?? {};
+    (history[code] ??= [])[waferNo - 1] = value;
+    world.signals.set(lot.lotNo, history);
+  }
+
   // 불량 로트는 원인이 된 항목이 기준을 넘고, 나머지 항목은 정상으로 나온다
   function inspectWafers(run: SimRun, lot: SimLot) {
     const cause = STEPS.flatMap((s) => s.faults).find((f) => f.defect === lot.defect)?.result;
     for (let waferNo = 1; waferNo <= WAFERS_PER_LOT; waferNo++) {
       for (const result of RESULTS) {
         const upper = limits.get(result.code)?.upper ?? result.typical;
-        const value =
+        const raw =
           result.code === cause
             ? upper * (1.1 + random() * 0.5)
             : result.typical + (random() * 2 - 1) * result.spread;
+        const value = Number(raw.toFixed(result.digits));
+        keep(lot, result.code, waferNo, value);
         readings.push({
           run,
           code: result.code,
-          value: Number(value.toFixed(result.digits)),
+          value,
           at: world.now,
           step: STEPS[lot.step].name,
           waferNo,
@@ -354,6 +374,7 @@ export function advance(
         const value = Number(raw.toFixed(digits));
         const { lower, upper } = limits.get(code) ?? { lower: null, upper: null };
         if ((lower !== null && value < lower) || (upper !== null && value > upper)) bad.add(code);
+        keep(lot, code, waferNo, value);
         readings.push({ run, code, value, at: world.now, step: STEPS[lot.step].name, waferNo, position: null });
       }
     }
@@ -400,6 +421,7 @@ export function advance(
   function record(run: SimRun, lot: SimLot, waferNo: number, values: Record<string, number>) {
     return Object.entries(values).flatMap(([code, raw]) => {
       const value = Number(raw.toFixed(1));
+      keep(lot, code, waferNo, value);
       readings.push({ run, code, value, at: world.now, step: STEPS[lot.step].name, waferNo, position: null });
       const { lower, upper } = limits.get(code) ?? { lower: null, upper: null };
       return (lower !== null && value < lower) || (upper !== null && value > upper) ? [code] : [];
@@ -445,5 +467,49 @@ export function advance(
     if (bad.has("copper_left")) lot.defect = "붙음";
     else if (bad.has("copper_void")) lot.defect = "배선 빈틈";
     else if (bad.size > 0) lot.defect = "끊김";
+  }
+
+  // 칩마다 판정하고, 양품이 아닌 칩은 위치까지 적는다
+  function inspectEds(run: SimRun, lot: SimLot) {
+    const bad = new Set<string>();
+    for (let waferNo = 1; waferNo <= WAFERS_PER_LOT; waferNo++) {
+      const result = edsResult(signalOf(lot, waferNo), random);
+      const out = record(run, lot, waferNo, {
+        eds_yield: result.yield,
+        eds_overkill: result.overkill,
+        eds_escape: result.escape,
+        eds_repair: result.repair,
+      });
+      for (const code of out) bad.add(code);
+      for (const { x, y, code } of result.chips) {
+        const step = STEPS[lot.step].name;
+        readings.push({ run, code: "chip", value: code, at: world.now, step, waferNo, position: `${x},${y}` });
+      }
+    }
+    if (bad.has("eds_escape")) lot.defect = "미검";
+    else if (bad.has("eds_overkill")) lot.defect = "과검";
+    else if (bad.has("eds_repair")) lot.defect = "수리 실패";
+    else if (bad.size > 0) lot.defect = "수율 미달";
+  }
+
+  function inspectPackaging(run: SimRun, lot: SimLot) {
+    const bad = new Set<string>();
+    for (let waferNo = 1; waferNo <= WAFERS_PER_LOT; waferNo++) {
+      const result = packagingResult(signalOf(lot, waferNo), random);
+      const error = (size: number) => 1 + (random() * 2 - 1) * size; // 측정 오차
+      const out = record(run, lot, waferNo, {
+        chipping: result.chipping * error(0.03),
+        attach_void: result.attachVoid * error(0.3),
+        wire_pull: result.pull * error(0.06),
+        mold_void: result.moldVoid * error(0.4),
+        final_yield: result.yield,
+      });
+      for (const code of out) bad.add(code);
+    }
+    if (bad.has("chipping")) lot.defect = "깨짐";
+    else if (bad.has("wire_pull")) lot.defect = "연결 불량";
+    else if (bad.has("attach_void")) lot.defect = "들뜸";
+    else if (bad.has("mold_void")) lot.defect = "포장 빈틈";
+    else if (bad.size > 0) lot.defect = "수율 미달";
   }
 }

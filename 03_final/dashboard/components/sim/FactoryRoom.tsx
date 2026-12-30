@@ -13,7 +13,7 @@ export function FactoryFloor({ children }: { children: ReactNode }) {
   return (
     <div
       data-compact={compact}
-      className="group/floor relative grid min-w-[46rem] grid-cols-3 overflow-hidden border-4 border-line bg-background bg-[linear-gradient(var(--color-panel)_1px,transparent_1px),linear-gradient(90deg,var(--color-panel)_1px,transparent_1px)] bg-[size:20px_20px]"
+      className="group/floor relative grid min-w-[46rem] grid-cols-4 overflow-hidden border-4 border-line bg-background bg-[linear-gradient(var(--color-panel)_1px,transparent_1px),linear-gradient(90deg,var(--color-panel)_1px,transparent_1px)] bg-[size:20px_20px]"
       style={{ "--room": room, gridAutoRows: "var(--room)" } as CSSProperties}
     >
       {children}
